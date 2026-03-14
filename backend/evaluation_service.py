@@ -51,16 +51,23 @@ def validate_answer(answer: Optional[str]) -> Dict[str, Any]:
     if not answer or not answer.strip():
         return {"valid": False, "reason": "Empty answer", "score": 0, "feedback": "No answer was provided."}
 
-    cleaned = answer.strip().lower()
+    # Strip conversational markers to get the true answer length
+    # Remove markers like [Initial Answer] or [Follow-up 1]
+    raw_text = re.sub(r'\[(?:Initial Answer|Follow-up \d+)\]', '', answer or "", flags=re.IGNORECASE)
+    cleaned = raw_text.strip().lower()
+
+    if not cleaned:
+        return {"valid": False, "reason": "Empty answer after stripping markers", "score": 0, "feedback": "No answer was provided."}
 
     # Check reject phrases
     for phrase in REJECT_PHRASES:
-        if cleaned == phrase or cleaned.rstrip(".!? ") == phrase:
+        if phrase in cleaned and len(cleaned) < len(phrase) + 15:
+            # Short answers containing reject phrases are auto-failed
             return {
                 "valid": False,
-                "reason": f"Rejected phrase: '{answer.strip()}'",
+                "reason": f"Rejected phrase: '{phrase}'",
                 "score": 0,
-                "feedback": "Answer was a non-substantive response (e.g., 'I don't know').",
+                "feedback": "Candidate skipped or was unable to provide an answer to this question.",
             }
 
     # Check word count
@@ -70,7 +77,7 @@ def validate_answer(answer: Optional[str]) -> Dict[str, Any]:
             "valid": False,
             "reason": f"Too short ({word_count} words, minimum {MIN_WORD_COUNT})",
             "score": 0,
-            "feedback": f"Answer is too short ({word_count} words). Minimum {MIN_WORD_COUNT} words required for evaluation.",
+            "feedback": f"Candidate provided insufficient detail to properly evaluate this question ({word_count} words).",
         }
 
     return {"valid": True}
@@ -162,41 +169,107 @@ async def evaluate_single_question(
     job_role: str,
 ) -> Dict[str, Any]:
     """
-    Evaluate ONE question-answer pair with strict rubric scoring.
-    Temperature = 0.1 for maximum consistency.
+    Evaluate ONE question using KEY CONCEPT COVERAGE — the same approach
+    used by Braintrust, Karat, and other real-world interview platforms.
+
+    Philosophy:
+      Every human answers differently. Instead of comparing word-for-word,
+      we pre-define 3-5 key concepts a correct answer must demonstrate,
+      then ask the LLM "did they show understanding of each concept?"
+      Credit is given for ANY valid demonstration, regardless of phrasing.
+
     Returns: {"score": 0-100, "feedback": str, "rubric_breakdown": {...}}
     """
-    rubric_instruction = ""
+    # Extract key concepts from rubric (generated at question-creation time)
+    key_concepts = []
+    evaluation_guide = ""
+    concept_weights = []
+
     if rubric and isinstance(rubric, dict):
-        rubric_instruction = (
-            "\n\nSCORING RUBRIC (you MUST follow this exactly):\n"
-            + json.dumps(rubric, indent=2)
+        key_concepts    = rubric.get("key_concepts", [])
+        evaluation_guide = rubric.get("evaluation_guide", "")
+        concept_weights  = rubric.get("concept_weights", [])
+
+    # Format key concepts for the prompt
+    if key_concepts:
+        concepts_text = "\n".join(
+            f"  {i+1}. {c} (weight: {concept_weights[i] if i < len(concept_weights) else 'equal'}%)"
+            for i, c in enumerate(key_concepts)
+        )
+        concepts_section = (
+            f"\n\nKEY CONCEPTS TO CHECK (credit ANY valid demonstration of each concept):\n"
+            f"{concepts_text}\n"
+        )
+        if evaluation_guide:
+            concepts_section += f"\nEVALUATION GUIDE: {evaluation_guide}\n"
+    else:
+        # Fallback if no rubric yet — generic evaluation
+        concepts_section = (
+            "\n\nNo pre-defined concepts available. Evaluate based on:\n"
+            "  technical correctness, conceptual understanding, and clarity.\n"
         )
 
-    ideal_instruction = ""
-    if ideal_answer and ideal_answer.strip():
-        ideal_instruction = f"\n\nIDEAL ANSWER (use as reference, do NOT copy):\n{ideal_answer}"
+    # Difficulty-specific scoring calibration
+    score_guides = {
+        "hard":   "Hard question: 90-100=mastery, 70-89=solid, 50-69=basic understanding, 20-49=partial, 0-19=incorrect",
+        "medium": "Medium question: 90-100=excellent, 70-89=good, 50-69=adequate, 20-49=weak, 0-19=wrong/missing",
+        "easy":   "Easy question: 90-100=complete, 70-89=mostly correct, 50-69=partial, 20-49=minimal, 0-19=wrong",
+    }
+    score_guide = score_guides.get(difficulty, score_guides["medium"])
+
+    is_behavioral = question_type.lower() == "behavioral"
+
+    if is_behavioral:
+        system_content = (
+            f"You are an expert technical interviewer evaluating a {job_role} candidate.\n"
+            "This is a BEHAVIORAL question. Evaluate using the STAR method (Situation, Task, Action, Result) and check for Ownership ('I' vs 'We').\n"
+            "Two candidates can give completely different answers and both be strong.\n"
+            "Award full credit if the candidate demonstrates the competency, even in their own words.\n"
+            "IMPORTANT TONE INSTRUCTION: Your feedback MUST be written in an objective, professional HR tone. Never be insulting, and never use phrases like 'buzzword-salad', 'hallucination', or 'cheating'. If candidates fail, simply state objectively which concepts were missing from their answer.\n\n"
+            f"{score_guide}\n\n"
+            "Return ONLY valid JSON:\n"
+            "{\n"
+            '  "analysis": "<Chain of Thought: Step 1: List the core concepts/actions the candidate actually mentioned. Step 2: Compare to the STAR rubric. Step 3: Assign a score based ONLY on this evidence>",\n'
+            '  "score": <0-100>,\n'
+            '  "feedback": "<2-3 sentences: what they showed, what they missed, focusing on STAR elements> (Professional HR Tone ONLY)",\n'
+            '  "rubric_breakdown": {\n'
+            '    "situation_task": <0-100 — did they clearly define the context?>,\n'
+            '    "action_ownership": <0-100 — did they clearly state their personal actions and "I" statements?>,\n'
+            '    "result_impact": <0-100 — what was the outcome, learning, or metric?>,\n'
+            '    "communication": <0-100 — how clearly they communicated>\n'
+            "  }\n"
+            "}"
+        )
+    else:
+        system_content = (
+            f"You are an expert technical interviewer evaluating a {job_role} candidate.\n"
+            "Your job is to assess CONCEPTUAL UNDERSTANDING, not exact wording.\n"
+            "Two candidates can give completely different answers and both be correct.\n"
+            "Award full credit if the candidate demonstrates the concept, even in their own words.\n"
+            "CRITICAL OFF-TOPIC CHECK:\n"
+            "1. If the candidate just drops buzzwords without coherent technical logic, FAIL THEM (score=0), but remain purely objective in the feedback.\n"
+            "2. If the candidate answers a completely different question, FAIL THEM (score=0), even if their answer is technically true for the wrong topic.\n"
+            "3. If the candidate states 'I don't know' but attempts a guess, evaluate the guess but cap the score at 40.\n"
+            "IMPORTANT TONE INSTRUCTION: Your feedback MUST be written in an objective, professional HR tone. Never be insulting, and never use phrases like 'buzzword-salad', 'hallucination', or 'cheating'. If candidates fail, simply state objectively which concepts were missing from their answer.\n\n"
+            f"{score_guide}\n\n"
+            "Return ONLY valid JSON:\n"
+            "{\n"
+            '  "analysis": "<Chain of Thought: Step 1: List the core technical concepts the candidate actually mentioned. Step 2: Compare to the rubric. Step 3: Assign a score based ONLY on this evidence>",\n'
+            '  "score": <0-100>,\n'
+            '  "feedback": "<2-3 sentences: what they showed, what they missed> (Professional HR Tone ONLY)",\n'
+            '  "rubric_breakdown": {\n'
+            '    "concept_coverage": <0-100 — how many key concepts they demonstrated>,\n'
+            '    "depth": <0-100 — how deep their understanding goes>,\n'
+            '    "clarity": <0-100 — how clearly they communicated>,\n'
+            '    "practical_application": <0-100 — can they apply this to real scenarios>\n'
+            "  }\n"
+            "}"
+        )
 
     messages = [
         {
             "role": "system",
-            "content": (
-                "You are a strict, objective technical evaluator.\n"
-                "You MUST evaluate the candidate answer against the rubric and ideal answer.\n"
-                "Be harsh but fair — do NOT inflate scores.\n"
-                "A perfect answer = 90-100. A good answer = 70-89. Average = 50-69. Poor = 20-49. Terrible/wrong = 0-19.\n\n"
-                "Return ONLY valid JSON:\n"
-                "{\n"
-                '  "score": <0-100>,\n'
-                '  "feedback": "<2-3 sentence feedback>",\n'
-                '  "rubric_breakdown": {\n'
-                '    "correctness": <0-100>,\n'
-                '    "completeness": <0-100>,\n'
-                '    "clarity": <0-100>,\n'
-                '    "depth": <0-100>\n'
-                "  }\n"
-                "}"
-            ),
+            "content": system_content,
         },
         {
             "role": "user",
@@ -204,33 +277,32 @@ async def evaluate_single_question(
                 f"Job Role: {job_role}\n"
                 f"Question Type: {question_type}\n"
                 f"Difficulty: {difficulty}\n"
-                f"Question: {question_text}\n\n"
-                f"Candidate Answer:\n{candidate_answer}"
-                f"{ideal_instruction}"
-                f"{rubric_instruction}"
+                f"Question: {question_text}\n"
+                f"{concepts_section}\n"
+                f"Candidate Answer:\n{candidate_answer}\n\n"
+                "IMPORTANT: Credit any valid approach or terminology that demonstrates the concept. "
+                "Do not penalize for using different tools or phrasing than listed."
             ),
         },
     ]
 
-    raw = await _chat(messages, temperature=0.1)
+    raw = await _chat(messages, temperature=0.1)  # Low temp = consistent scoring
     parsed = _extract_json(raw)
 
     if not parsed:
-        # Fallback: if LLM fails to return JSON, give a mid-low score
         return {
             "score": 30,
-            "feedback": "Evaluation failed to parse. Assigned default score.",
+            "feedback": "Evaluation could not be parsed. Assigned conservative score.",
             "rubric_breakdown": {
-                "correctness": 30,
-                "completeness": 30,
-                "clarity": 30,
+                "concept_coverage": 30,
                 "depth": 30,
+                "clarity": 30,
+                "practical_application": 30,
             },
         }
 
-    # Clamp score to 0-100
+    # Clamp score 0-100
     parsed["score"] = max(0, min(100, int(parsed.get("score", 0))))
-
     return parsed
 
 
@@ -265,12 +337,16 @@ async def evaluate_all_answers(
     """
     per_question_results: List[Dict[str, Any]] = []
 
-    # Buckets for category score aggregation
-    category_scores: Dict[str, List[int]] = {
+    from statistics import stdev
+
+    # Buckets for category score aggregation (now storing (score, difficulty) tuples)
+    category_scores: Dict[str, List[tuple]] = {
         "technical": [],
         "coding": [],
         "behavioral": [],
     }
+
+    all_scores_flat = []
 
     for idx, q in enumerate(questions):
         q_text   = q.get("question_text", "")
@@ -294,25 +370,14 @@ async def evaluate_all_answers(
                 "rubric_breakdown": None,
                 "similarity": None,
             })
-            category_scores[q_type].append(0)
+            category_scores[q_type].append((0, q_diff))
+            all_scores_flat.append(0)
             continue
 
-        # ── Stage 2: Similarity Check ──
-        sim_result = check_similarity(answer, ideal)
-        if not sim_result["pass"]:
-            print(f"  │  └─ LOW SIMILARITY: {sim_result['similarity']}")
-            per_question_results.append({
-                "question_index": idx,
-                "score": 0,
-                "feedback": sim_result["feedback"],
-                "stage_failed": "similarity",
-                "rubric_breakdown": None,
-                "similarity": sim_result["similarity"],
-            })
-            category_scores[q_type].append(0)
-            continue
-
-        # ── Stage 3: Strict LLM Evaluation ──
+        # ── Stage 2: LLM Rubric Evaluation ──
+        # (TF-IDF similarity gate removed — it incorrectly rejected good answers
+        #  expressed in different words. The LLM evaluator below handles semantic
+        #  comparison far more accurately.)
         llm_result = await evaluate_single_question(
             question_text=q_text,
             question_type=q_type,
@@ -337,7 +402,7 @@ async def evaluate_all_answers(
 
         final_score = max(0, min(100, final_score))
 
-        print(f"  │  └─ Score: {final_score}/100 (similarity={sim_result.get('similarity')})")
+        print(f"  │  └─ Score: {final_score}/100")
 
         per_question_results.append({
             "question_index": idx,
@@ -345,16 +410,17 @@ async def evaluate_all_answers(
             "feedback": llm_result.get("feedback", ""),
             "stage_failed": None,
             "rubric_breakdown": llm_result.get("rubric_breakdown"),
-            "similarity": sim_result.get("similarity"),
+            "similarity": None,  # TF-IDF gate removed — LLM handles semantic comparison
         })
-        category_scores[q_type].append(final_score)
+        category_scores[q_type].append((final_score, q_diff))
+        all_scores_flat.append(final_score)
 
     # ── Stage 4: Backend Aggregation ──
     print("  └─ Aggregating final scores...")
 
-    tech_avg  = _safe_avg(category_scores["technical"])
-    code_avg  = _safe_avg(category_scores["coding"])
-    behav_avg = _safe_avg(category_scores["behavioral"])
+    tech_avg  = _safe_weighted_avg(category_scores["technical"])
+    code_avg  = _safe_weighted_avg(category_scores["coding"])
+    behav_avg = _safe_weighted_avg(category_scores["behavioral"])
 
     # Weighted overall score
     weighted_parts = []
@@ -386,6 +452,18 @@ async def evaluate_all_answers(
     # Generate a short summary
     summary = _build_summary(candidate_name, overall_score, tech_avg, code_avg, behav_avg, recommendation)
 
+    # Signal Quality (check variance to detect cheating or extreme gaps)
+    variance_flag = "None"
+    if len(all_scores_flat) > 2:
+        try:
+            score_std_dev = stdev(all_scores_flat)
+            if score_std_dev > 30:
+                variance_flag = f"High variance ({score_std_dev:.1f} deviation). Review needed. Candidate is highly inconsistent."
+            elif score_std_dev > 20:
+                variance_flag = f"Moderate variance ({score_std_dev:.1f}). Some spotty knowledge areas."
+        except:
+            pass
+
     return {
         "per_question":     per_question_results,
         "technical_score":  tech_avg or 0,
@@ -394,6 +472,7 @@ async def evaluate_all_answers(
         "overall_score":    overall_score,
         "recommendation":   recommendation,
         "summary":          summary,
+        "ai_insights":      variance_flag,  # Expose signal quality to frontend
     }
 
 
@@ -408,9 +487,12 @@ async def generate_ideal_answer_and_rubric(
     jd_text: str,
 ) -> Dict[str, Any]:
     """
-    Given a question, generate:
-      - ideal_answer: the "gold standard" answer key
-      - rubric: scoring criteria JSON
+    Generate KEY CONCEPTS + EVALUATION GUIDE for a question.
+
+    Real-world approach (Braintrust/Karat):
+      DON'T generate a single 'correct answer' — generate a list of KEY CONCEPTS
+      that ANY valid answer should demonstrate. Different candidates phrase things
+      differently; we evaluate concept coverage, not text similarity.
 
     Called once when questions are generated (not during evaluation).
     """
@@ -418,18 +500,22 @@ async def generate_ideal_answer_and_rubric(
         {
             "role": "system",
             "content": (
-                "You are a senior technical interviewer creating an answer key.\n"
-                "Generate an ideal answer and a scoring rubric for the given question.\n\n"
+                "You are a senior technical interviewer creating an evaluation rubric.\n"
+                "Your goal: define what concepts a GOOD answer MUST demonstrate.\n"
+                "Do NOT write a single correct answer — different candidates express\n"
+                "the same knowledge in different words, and all should get credit.\n\n"
                 "Return ONLY valid JSON:\n"
                 "{\n"
-                '  "ideal_answer": "<the complete ideal answer, 50-150 words>",\n'
-                '  "rubric": {\n'
-                '    "key_points": ["point1", "point2", "point3"],\n'
-                '    "correctness_weight": 40,\n'
-                '    "completeness_weight": 25,\n'
-                '    "clarity_weight": 15,\n'
-                '    "depth_weight": 20\n'
-                "  }\n"
+                '  "key_concepts": [\n'
+                '    "<concept 1 — what knowledge/skill this tests>",\n'
+                '    "<concept 2>",\n'
+                '    "<concept 3>",\n'
+                '    "<concept 4 (optional)>"\n'
+                '  ],\n'
+                '  "concept_weights": [30, 25, 25, 20],\n'
+                '  "evaluation_guide": "<1-2 sentences: what counts as demonstrating these, alternative valid approaches to credit>",\n'
+                '  "ideal_answer": "<A reference answer for context — evaluator uses this to understand the question, NOT to compare word-for-word>",\n'
+                '  "common_mistakes": ["<mistake 1>", "<mistake 2>"]\n'
                 "}"
             ),
         },
@@ -444,24 +530,34 @@ async def generate_ideal_answer_and_rubric(
         },
     ]
 
-    raw = await _chat(messages, temperature=0.3)
+    raw = await _chat(messages, temperature=0.2)  # Low temp = consistent rubrics
     parsed = _extract_json(raw)
 
-    if not parsed:
+    if not parsed or not parsed.get("key_concepts"):
+        # Safe fallback — generic concept coverage rubric
         return {
             "ideal_answer": "",
+            "key_concepts": ["Core concept understanding", "Practical application", "Communication clarity"],
+            "concept_weights": [40, 35, 25],
+            "evaluation_guide": "Credit any valid approach that demonstrates conceptual understanding.",
+            "common_mistakes": [],
             "rubric": {
-                "key_points": [],
-                "correctness_weight": 40,
-                "completeness_weight": 25,
-                "clarity_weight": 15,
-                "depth_weight": 20,
+                "key_concepts": ["Core concept understanding", "Practical application", "Communication clarity"],
+                "concept_weights": [40, 35, 25],
+                "evaluation_guide": "Credit any valid approach that demonstrates conceptual understanding.",
             },
         }
 
+    rubric = {
+        "key_concepts":     parsed.get("key_concepts", []),
+        "concept_weights":  parsed.get("concept_weights", []),
+        "evaluation_guide": parsed.get("evaluation_guide", ""),
+        "common_mistakes":  parsed.get("common_mistakes", []),
+    }
+
     return {
         "ideal_answer": parsed.get("ideal_answer", ""),
-        "rubric": parsed.get("rubric", {}),
+        "rubric": rubric,
     }
 
 
@@ -474,6 +570,28 @@ def _safe_avg(scores: List[int]) -> Optional[int]:
     if not scores:
         return None
     return round(sum(scores) / len(scores))
+
+
+def _safe_weighted_avg(scores_with_diff: List[tuple]) -> Optional[int]:
+    """
+    Calculates difficulty-weighted average. 
+    A 100 on Hard is weighted more heavily than a 100 on Easy.
+    """
+    if not scores_with_diff:
+        return None
+        
+    weights = {"easy": 1.0, "medium": 1.25, "hard": 1.5}
+    total_score = 0.0
+    total_weight = 0.0
+    
+    for score, diff in scores_with_diff:
+        w = weights.get((diff or "medium").lower(), 1.25)
+        total_score += score * w
+        total_weight += w
+        
+    if total_weight == 0:
+        return 0
+    return min(100, round(total_score / total_weight))
 
 
 def _build_summary(

@@ -95,6 +95,22 @@ class Interview(Base):
             "current_round IN ('technical','coding','behavioral')",
             name="interviews_round_check"
         ),
+        CheckConstraint(
+            "overall_score BETWEEN 0 AND 100",
+            name="interviews_overall_score_bounds"
+        ),
+        CheckConstraint(
+            "technical_score BETWEEN 0 AND 100",
+            name="interviews_technical_score_bounds"
+        ),
+        CheckConstraint(
+            "coding_score BETWEEN 0 AND 100",
+            name="interviews_coding_score_bounds"
+        ),
+        CheckConstraint(
+            "behavioral_score BETWEEN 0 AND 100",
+            name="interviews_behavioral_score_bounds"
+        ),
         Index("idx_interviews_invite_token", "invite_token"),
         Index("idx_interviews_user_id",      "user_id"),
     )
@@ -105,6 +121,7 @@ class InterviewMessage(Base):
 
     id           = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     interview_id = Column(UUID(as_uuid=True), ForeignKey("interviews.id", ondelete="CASCADE"), nullable=False)
+    question_id  = Column(UUID(as_uuid=True), ForeignKey("interview_questions.id", ondelete="SET NULL"), nullable=True)
     role         = Column(String, nullable=False)
     content      = Column(Text, nullable=False)
     round        = Column(String, nullable=False)
@@ -173,6 +190,10 @@ class InterviewQuestion(Base):
         CheckConstraint(
             "difficulty IN ('easy','medium','hard')",
             name="questions_difficulty_check"
+        ),
+        CheckConstraint(
+            "ai_score BETWEEN 0 AND 100",
+            name="questions_score_bounds"
         ),
         Index("idx_interview_questions_interview_id", "interview_id"),
     )

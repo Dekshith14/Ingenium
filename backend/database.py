@@ -13,7 +13,14 @@ DATABASE_URL = settings.DATABASE_URL.replace(
     "postgres://", "postgresql+asyncpg://"
 )
 
-engine = create_async_engine(DATABASE_URL, echo=False, pool_pre_ping=True)
+engine = create_async_engine(
+    DATABASE_URL,
+    echo=False,
+    pool_pre_ping=True,
+    pool_size=50,
+    max_overflow=100,
+    connect_args={"server_settings": {"jit": "off"}} # Improves query latency for simple ORM queries
+)
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,

@@ -60,6 +60,65 @@ This project is built with:
 - shadcn-ui
 - Tailwind CSS
 
+---
+
+## Backend (Python) setup
+
+The repository includes a FastAPI backend located in the `backend/` folder. Follow these steps to get it running:
+
+1. **Create a virtual environment** (Python 3.10+ is recommended):
+   ```bash
+   cd backend
+   python -m venv .venv      # or `venv` if you prefer
+   # activate the venv (Windows example):
+   # .venv\Scripts\activate
+   ```
+2. **Install dependencies**:
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. **Configure environment variables**:
+   - Copy `backend/.env.example` to `backend/.env`.
+   - Fill in your own values, especially `GROQ_API_KEY` (you said you were using a Groq key) and any database credentials.
+   - `backend/.env` is gitignored by default, so secrets stay local.
+4. **Run the backend**:
+   ```bash
+   uvicorn main:app --reload --host 0.0.0.0 --port 8000
+   ```
+
+The API will be available at `http://localhost:8000` by default.
+
+> **Note:** the frontend expects the backend base URL in `VITE_API_BASE_URL`. You can either set that in a `.env` file at the project root (see below) or rely on the default `http://localhost:8000` if you run both servers locally.
+
+---
+
+## Frontend (.env and API base)
+
+The frontend is a Vite/React application. After cloning or deleting your old node_modules you can recreate the environment with:
+
+```bash
+npm install
+npm run dev          # or `npm run build` / `npm run preview`
+```
+A convenience PowerShell script is also provided in `scripts/setup.ps1` which will create the Python virtualenv, install backend requirements, and run `npm install` for you on Windows:
+
+```powershell
+cd <repo root>
+./scripts/setup.ps1
+```
+
+If you need to override the API URL, create a `.env` file in the project root with:
+
+```
+VITE_API_BASE_URL=http://localhost:8000
+```
+
+Vite automatically picks up variables prefixed with `VITE_`.
+
+---
+
+
+
 ## How can I deploy this project?
 
 Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.

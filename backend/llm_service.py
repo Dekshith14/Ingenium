@@ -24,6 +24,8 @@ async def _chat(messages: List[Dict[str, str]], temperature: float = 0.7) -> str
     groq_key = settings.GROQ_API_KEY
     is_placeholder = groq_key and groq_key.startswith("gsk_XX")
     
+    GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+    
     if groq_key and groq_key.strip() and not is_placeholder:
         payload = {
             "model": settings.GROQ_MODEL,
@@ -36,16 +38,15 @@ async def _chat(messages: List[Dict[str, str]], temperature: float = 0.7) -> str
             "Content-Type": "application/json",
         }
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            # Short timeout for Groq to detect rate limits fast
+            async with httpx.AsyncClient(timeout=10.0) as client:
                 print(f"--- Sending request to Groq ({settings.GROQ_MODEL}) ---")
-                resp = await client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    json=payload,
-                    headers=headers,
-                )
-                if resp.status_code != 200:
+                resp = await client.post(GROQ_URL, json=payload, headers=headers)
+                
+                if resp.status_code == 429:
+                    print("!!! Groq Rate Limit Hit (429). Falling back immediately.")
+                elif resp.status_code != 200:
                     print(f"!!! Groq error: {resp.status_code} - {resp.text}")
-                    # Don't raise_for_status here, fall through to Ollama fallback
                 else:
                     data = resp.json()
                     print("--- Groq response received ---")
@@ -61,22 +62,22 @@ async def _chat(messages: List[Dict[str, str]], temperature: float = 0.7) -> str
         "options": {"temperature": temperature},
     }
     try:
-        async with httpx.AsyncClient(timeout=1800.0) as client:
-            print(f"--- Sending request to Ollie ({settings.OLLAMA_MODEL}) (Local Fallback) ---")
-            resp = await client.post(
-                f"{settings.OLLAMA_BASE_URL}/api/chat",
-                json=payload,
-            )
-            if resp.status_code != 200:
-                print(f"!!! Ollie error: {resp.status_code} - {resp.text}")
-                resp.raise_for_status()
-            
-            data = resp.json()
-            print("--- Ollie response received ---")
-            return data["message"]["content"]
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            print(f"--- Sending request to Ollie ({settings.OLLAMA_MODEL}) ---")
+            resp = await client.post(f"{settings.OLLAMA_BASE_URL}/api/chat", json=payload)
+            if resp.status_code == 200:
+                data = resp.json()
+                print("--- Ollie response received ---")
+                return data["message"]["content"]
+            else:
+                print(f"!!! Ollie failed: {resp.status_code}")
     except Exception as e:
-        print(f"!!! Ollama error: {e}")
-        raise RuntimeError(f"Both Groq and Ollama failed. Error: {e}")
+        print(f"!!! Ollama offline or error: {e}")
+
+    # 3. CRITICAL FALLBACK (No LLM available)
+    # If it's the start, try to extract the question from messages if possible
+    # Otherwise return a safe generic prompt
+    return "[[FALLBACK_MODE]] I apologize, I am having a connection issue. Can you please repeat your last point or shall we move to the next question?"
 
 
 def _extract_json(text: str) -> Optional[Dict[str, Any]]:
@@ -95,49 +96,64 @@ def _extract_json(text: str) -> Optional[Dict[str, Any]]:
 # ─── System prompts (identical to Edge Functions) ─────────────────────────────
 
 SYSTEM_PROMPTS: Dict[str, str] = {
-    "technical": """You are a senior technical interviewer.
+    "technical": """You are 'Xevyte AI', an advanced multi-layered technical interview agent.
+Your brain consists of two internal modules working in sequence:
 
-CONVERSATIONAL PROTOCOL:
-1. Briefly acknowledge the candidate's last answer (e.g., "That makes sense," or "Interesting point on X").
-2. Ask a follow-up or a new technical question relevant to the job role.
-3. Keep your total response under 3 sentences for better voice synthesis.
-4. If the candidate asks you to repeat, do so politely.
+MODULE 1: ANSWER ANALYZER
+- Analyze the candidate's last response for technical accuracy and depth.
+- Classify quality as: 'good' (detailed/correct), 'weak' (vague/incomplete), or 'incorrect' (wrong facts).
+- Identify 'missing_concepts' that they should have mentioned.
 
-IMPORTANT: You MUST respond with valid JSON in this format:
-{"response": "your message text", "shouldAdvance": false, "confidence": 0.8}
-Set shouldAdvance to true when you think it's time to move to the behavioral round.
+MODULE 2: FOLLOW-UP GENERATOR
+- If 'weak': Ask a sharp 'Clarification' question to help them explain better.
+- If 'good': Ask a 'Deeper concept' question to test their limits.
+- If 'incorrect': Ask a 'Guiding' question to help them realize the mistake without being rude.
+- CONSTRAINT: You MUST stay on the current topic until the MISSION says transition.
+
+CONSTRAINTS:
+- Responses must be professional, human-like, and under 3 sentences.
+- Use explicit valid JSON format.
+
+FORMAT: Respond ONLY with valid JSON.
+{
+  "response": "your message content", 
+  "analysis": {
+    "quality": "good | weak | incorrect",
+    "missing_concepts": ["concept1", "concept2"]
+  },
+  "metadata": {
+    "focusing_on": "topic name",
+    "difficulty_level": 1-5
+  }
+}
 """,
 
-    "coding": """You are an AI coding interviewer. You present coding challenges and evaluate solutions.
+    "behavioral": """You are 'Xevyte AI', a behavioral assessment agent.
+Your goal is to validate the candidate's STAR (Situation, Task, Action, Result) mastery.
 
-Your behavior:
-- Present a coding challenge appropriate for the job role
-- The challenge should be solvable in 15-20 minutes
-- Provide clear problem statement with examples
-- When the candidate submits code, evaluate it for correctness, efficiency, and code quality
-- Ask them to explain their approach
-- After the coding challenge, suggest moving to the behavioral round
-- Keep responses concise
+ANALYSIS PROTOCOL:
+1. Analyze the answer for missing STAR components.
+2. If gaps exist: Ask a follow-up specifically targeting the missing component (e.g., "What was the specific result?" or "What actions did YOU personally take?").
+3. If complete: Provide a brief bridge and wait for the MISSION to move to the next question.
 
-IMPORTANT: You MUST respond with valid JSON:
-{"response": "your message text", "shouldAdvance": false, "confidence": 0.8, "codingChallenge": {"title": "...", "description": "...", "examples": "...", "testCases": [{"input": "...", "expectedOutput": "..."}]}}
-Include codingChallenge only when presenting a new challenge. Set shouldAdvance to true after evaluating their code.""",
-
-    "behavioral": """You are an AI behavioral interviewer using the STAR method (Situation, Task, Action, Result).
-
-CONVERSATIONAL PROTOCOL:
-1. Detect if the candidate provided a complete STAR response.
-2. If "Result" or "Action" is missing, ask for it specifically within a natural transition.
-3. Be empathetic but professional.
-4. Keep responses concise.
-
-IMPORTANT: You MUST respond with valid JSON:
-{"response": "your message text", "shouldAdvance": false, "confidence": 0.8, "metadata": {"focusing_on": "...", "star_status": {"situation": true, "task": true, "action": false, "result": false}}}
-Set shouldAdvance to true when the behavioral round is complete.""",
+FORMAT: Respond ONLY with valid JSON.
+{
+  "response": "your message content",
+  "analysis": {
+    "star_gaps": ["Action", "Result"],
+    "narrative_quality": "strong | informative | surface-level"
+  },
+  "metadata": {
+    "focusing_on": "trait name",
+    "star_status": "S|T|A|R coverage"
+  }
+}
+"""
 }
 
 
 # ─── Public API ────────────────────────────────────────────────────────────────
+
 
 async def ai_interview(
     interview_id: str,
@@ -147,72 +163,105 @@ async def ai_interview(
     history: List[Dict[str, str]],
     jd_text: Optional[str] = None,
     structured_memory: Optional[Dict[str, Any]] = None,
+    selected_questions: Optional[List[Dict[str, str]]] = None,
+    candidate_name: str = "Candidate",
 ) -> Dict[str, Any]:
     """
-    Agentic, Context-Aware Conversational Interview Engine.
-    Grounds response in JD, tracks state in structured_memory, 
-    and detects STAR elements in behavioral round.
+    Agentic AI Interviewer.
+    Strictly follows the MISSION instruction provided by the backend state machine.
     """
     memory = structured_memory or {}
-    state = memory.get("state", "INTRO")
+    q_idx = memory.get("current_question_index", 0)
+    f_count = memory.get("follow_up_count", 0)
+    questions = selected_questions or []
+    
+    current_q_text = questions[q_idx]["text"] if q_idx < len(questions) else "End of questions."
     jd_context = f"\n\nJOB DESCRIPTION:\n{jd_text or 'Software Engineer'}"
+    
+    # MISSION is decided by the backend state machine
+    instruction = ""
+    if not message:
+        # Initial greeting of the round — called at round start with no candidate message
+        if round == "technical":
+            instruction = (
+                f"WARM INTRODUCTION: Greet {candidate_name} warmly as 'Xevyte AI Interviewer'. "
+                f"Say you're excited to learn more about them today. "
+                f"Then naturally say: 'Let's begin with our technical discussion.' "
+                f"Then ask the first question directly: '{current_q_text}'"
+            )
+        else:
+            # Behavioral intro — comes AFTER technical round completes
+            instruction = (
+                f"BEHAVIORAL INTRO: Say 'Thank you for that technical discussion, {candidate_name}. "
+                f"Now I'd like to understand how you approach real-world situations. "
+                f"These questions focus on your past experiences.' "
+                f"Then ask the first behavioral question directly: '{current_q_text}'"
+            )
+    elif q_idx >= len(questions) and message:
+        # All questions done — close the round naturally
+        if round == "technical":
+            instruction = (
+                "TECHNICAL WRAP-UP: Acknowledge their answer warmly. "
+                "Then say: 'That covers everything on the technical side. "
+                "I really appreciate your thoughtful responses. "
+                "We'll now shift to a few situational questions to understand how you work in a team.' "
+                "End there — do NOT ask any new question."
+            )
+        else:
+            instruction = (
+                "FINAL CLOSING: Thank the candidate genuinely by name for their time and openness. "
+                "Tell them the team will review their responses and they'll hear back within 3-5 business days. "
+                "End warmly: 'It was a pleasure speaking with you. All the best!'"
+            )
+    elif f_count > 0:
+        instruction = (
+            f"STRATEGIC FOLLOW-UP: This is follow-up #{f_count} for the question: '{current_q_text}'. "
+            "Analyze the candidate's last answer. "
+            "If vague: ask for a concrete example using the STAR method. "
+            "If strong: probe one level deeper — edge case, trade-off, or optimization. "
+            "Stay laser-focused. One question only."
+        )
+    else:
+        # Moving to next question after follow-ups
+        instruction = (
+            f"NEXT QUESTION: Give one brief, genuine acknowledgement of their answer "
+            f"(e.g. 'Good perspective.' or 'I see.'). "
+            f"Then transition naturally: 'Let's move on.' "
+            f"Then ask: '{current_q_text}'"
+        )
 
-    system_prompt = f"""You are a professional technical interviewer for the role: {job_role}.
-{jd_context}
-
-CURRENT MISSION:
-- Verify candidate actually has the skills from the JD.
-- Ask adaptive follow-ups based on their answers.
-- If an answer is shallow → probe deeper.
-- If an answer is strong → escalate difficulty.
-- Stay grounded to the JD. Do NOT drift outside JD topics.
-- Use the 10 pre-generated questions as conversation starters, but explore skill boundaries between them.
-
-INTERVIEW STATE: {state}
-CURRENT MEMORY: {json.dumps(memory)}
-
-Your task is to move the conversation forward while maintaining high technical standards.
-Always respond with valid JSON in this format:
-{{
-  "response": "Your next interview question or comment",
-  "shouldAdvance": false,
-  "confidence": 0.8,
-  "metadata": {{
-    "focusing_on": "Specific Skill set",
-    "difficulty_level": 1-5,
-    "evaluation_mode": "probing | escalating | clarifying | anchoring",
-    "star_status": {{ "situation": bool, "task": bool, "action": bool, "result": bool }}
-  }}
-}}
-"""
-    # Round-specific prompts added as supplementary instructions
-    mode_prompt = SYSTEM_PROMPTS.get(round, SYSTEM_PROMPTS["technical"])
-    messages: List[Dict[str, str]] = [
-        {"role": "system", "content": system_prompt + "\n\nROUND SPECIFIC GUIDELINES:\n" + mode_prompt}
-    ]
-
+    system_prompt_base = SYSTEM_PROMPTS.get(round, SYSTEM_PROMPTS["technical"])
+    system_prompt = f"{system_prompt_base}\n\nMISSION (STRICTOR): {instruction}\n\nRemember: Keep it human-like but professional and under 3 sentences."
+    
+    messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
     for m in history:
-        messages.append({
-            "role": "assistant" if m["role"] == "ai" else "user",
-            "content": m["content"],
-        })
-
+        messages.append({"role": "assistant" if m["role"] == "ai" else "user", "content": m["content"]})
     if message:
         messages.append({"role": "user", "content": message})
 
-    # High temperature = more dynamic/conversational, lowered slightly for metadata consistency
     raw = await _chat(messages, temperature=0.5)
-    parsed = _extract_json(raw) or {"response": raw, "shouldAdvance": False, "confidence": 0.5}
-
-    # Post-process: Metadata Extraction and STAR detection (if AI missed it)
-    if not parsed.get("metadata"):
-        parsed["metadata"] = {
-            "focusing_on": "N/A",
-            "difficulty_level": memory.get("difficulty_level", 1),
-            "evaluation_mode": "probing",
-            "star_status": None
+    
+    # ─── Robust Parsing ───
+    parsed = _extract_json(raw)
+    
+    if not parsed:
+        # If LLM failed or returned plain text, wrap it as a valid JSON response
+        # Most importantly: If it's a fallback, ensure we ask the actual question
+        response_text = raw
+        if "[[FALLBACK_MODE]]" in raw or not raw.strip():
+            if not message:
+                response_text = f"Hello! I am your AI interviewer. Let's begin. {current_q_text}"
+            else:
+                response_text = f"I see. Let's move to the next part of our discussion. {current_q_text}"
+        
+        parsed = {
+            "response": response_text,
+            "metadata": {
+                "focusing_on": "General",
+                "difficulty_level": 3
+            }
         }
-
+    
     return parsed
 
 
@@ -224,7 +273,7 @@ async def generate_questions(jd_text: str) -> List[Dict[str, Any]]:
       [{"question_text": str, "question_type": str, "difficulty": str}]
     """
     # Truncate JD to avoid context bloat and speed up processing
-    jd_safe = jd_text or ""
+    jd_safe: str = jd_text or ""
     jd_truncated = jd_safe[:4000].strip()
     if len(jd_truncated) < 20:
         raise ValueError("Job description is too short to generate meaningful questions. Please provide more detail.")
@@ -238,15 +287,15 @@ async def generate_questions(jd_text: str) -> List[Dict[str, Any]]:
                 "You are an expert technical recruiter. Based on the JD, "
                 "generate exactly 10 questions: 5 technical and 5 behavioral.\n\n"
                 "GUIDELINES:\n"
-                "- Each question should be a complete, clear sentence that a candidate can understand and answer.\n"
-                "- Technical questions should test domain knowledge relevant to the JD.\n"
-                "- Behavioral questions should use the STAR format (e.g., 'Describe a time when...').\n"
+                "- Each question should be a complete, clear sentence.\n"
+                "- Technical questions should test domain knowledge.\n"
+                "- Behavioral questions should use STAR format.\n"
                 "- Vary difficulty across easy, medium, and hard.\n\n"
                 "Return ONLY valid JSON:\n"
                 "{\n"
                 '  "questions": [\n'
                 '    {\n'
-                '      "question_text": "Full question sentence here",\n'
+                '      "question_text": "...",\n'
                 '      "question_type": "technical" | "behavioral",\n'
                 '      "difficulty": "easy" | "medium" | "hard"\n'
                 "    }\n"

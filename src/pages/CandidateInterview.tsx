@@ -6,7 +6,7 @@ import {
   Brain, ArrowRight, Loader2, CheckCircle2, AlertCircle,
   Code2, Lightbulb, MessageSquare, Send, Clock, Play,
   Volume2, VolumeX, Mic, MicOff, Keyboard, Headphones, AudioLines,
-  Pencil, RotateCcw,
+  Pencil, RotateCcw, Video, Wifi, ShieldCheck,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -17,14 +17,17 @@ import VoiceInterviewAgent from "@/components/interview/VoiceInterviewAgent";
 
 const typeIcons: Record<string, any> = {
   technical: Lightbulb,
-  coding: Code2,
   behavioral: MessageSquare,
 };
 
 const typeLabels: Record<string, string> = {
   technical: "Technical",
-  coding: "Coding",
   behavioral: "Behavioral",
+};
+
+const TYPE_SORT_ORDER: Record<string, number> = {
+  technical: 1,
+  behavioral: 2,
 };
 
 interface Question {
@@ -39,7 +42,7 @@ interface Question {
 // ─── Phase helpers ──────────────────────────────────────────────────────────
 type Phase = 1 | 2 | 3;
 
-const phaseConfig: Record<Phase, { label: string; icon: any; color: string; bgColor: string; description: string; questionType: string }> = {
+const phaseConfig: Record<number, { label: string; icon: any; color: string; bgColor: string; description: string; questionType: string }> = {
   1: {
     label: "Technical Round",
     icon: Keyboard,
@@ -49,14 +52,6 @@ const phaseConfig: Record<Phase, { label: string; icon: any; color: string; bgCo
     questionType: "technical",
   },
   2: {
-    label: "Coding Round",
-    icon: Headphones,
-    color: "text-amber-400",
-    bgColor: "bg-amber-500/10",
-    description: "Listen to the coding question, then type your solution",
-    questionType: "coding",
-  },
-  3: {
     label: "Behavioral Round",
     icon: AudioLines,
     color: "text-emerald-400",
@@ -67,29 +62,16 @@ const phaseConfig: Record<Phase, { label: string; icon: any; color: string; bgCo
 };
 
 /**
- * Sort order for question types so they group into phases correctly.
- * Technical → Coding → Behavioral
- */
-const TYPE_SORT_ORDER: Record<string, number> = {
-  technical: 0,
-  coding: 1,
-  behavioral: 2,
-};
-
-/**
- * Divide questions into 3 phases based on index.
- * Questions are pre-sorted: Technical → Coding → Behavioral
+ * Divide questions into 2 phases based on index.
+ * Questions are pre-sorted: Technical → Behavioral
  * Phase 1 (Technical) = text-to-text
- * Phase 2 (Coding)    = TTS + code editor
- * Phase 3 (Behavioral)= TTS + STT voice
+ * Phase 2 (Behavioral)= TTS + STT voice
  */
 function getPhaseForIndex(idx: number, total: number): Phase {
   if (total <= 0) return 1;
-  const p1End = Math.ceil(total / 3);       // Phase 1: indices 0..p1End-1
-  const p2End = Math.ceil((2 * total) / 3);  // Phase 2: indices p1End..p2End-1
+  const p1End = Math.ceil(total / 2); // Split evenly between Tech and Behavioral
   if (idx < p1End) return 1;
-  if (idx < p2End) return 2;
-  return 3;
+  return 2;
 }
 
 export default function CandidateInterview() {
@@ -108,6 +90,7 @@ export default function CandidateInterview() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [showSystemCheck, setShowSystemCheck] = useState(false);
 
   // Phase transition splash
   const [showPhaseSplash, setShowPhaseSplash] = useState(false);
@@ -171,11 +154,12 @@ export default function CandidateInterview() {
       } else if (data.status === "in_progress") {
         setShowDetails(false);
         setShowStart(false);
+        setUseVoiceAgent(true); // Restore premium AI voice interface
       }
 
       const qs = await getCandidateQuestions(token!);
 
-      // Sort by type: technical → coding → behavioral
+      // Sort by type: technical → behavioral
       // This ensures phases align with question types
       const sorted = [...(qs || [])].sort((a: Question, b: Question) => {
         const orderA = TYPE_SORT_ORDER[a.question_type] ?? 99;
@@ -221,15 +205,23 @@ export default function CandidateInterview() {
     setSavingDetails(false);
   };
 
-  const handleStart = async () => {
+  const handleStart = () => {
+    setShowStart(false);       // ← HIDE start screen first
+    setShowSystemCheck(true);  // ← THEN show system check
+  };
+
+  const handleSystemCheckComplete = async () => {
     if (!interview) return;
     setStarting(true);
     try {
       await updateInterviewStatus(interview.id, "in_progress", token!);
-      setShowStart(false);
-      setUseVoiceAgent(true); // Start the agentic voice flow
+      setShowSystemCheck(false);
+      setUseVoiceAgent(true); // Launch the AI voice interview
     } catch (err: any) {
-      toast({ title: "Error starting", description: err.message, variant: "destructive" });
+      toast({ title: "Error starting interview", description: err.message, variant: "destructive" });
+      // On error, let them retry - put start check back
+      setShowSystemCheck(false);
+      setShowStart(true);
     }
     setStarting(false);
   };
@@ -441,7 +433,7 @@ export default function CandidateInterview() {
   useEffect(() => {
     if (!showDetails && !showStart && !submitted && !showPhaseSplash && currentQ) {
       const phase = getPhaseForIndex(currentIdx, questions.length);
-      if (phase === 2 || phase === 3) {
+      if (phase === 2) {
         const t = setTimeout(() => speakQuestion(currentQ.question_text), 800);
         return () => clearTimeout(t);
       }
@@ -480,12 +472,58 @@ export default function CandidateInterview() {
 
   if (submitted) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center px-4">
-        <div className="text-center">
-          <CheckCircle2 className="h-12 w-12 text-success mx-auto mb-4" />
-          <h2 className="text-lg font-semibold mb-2">Interview Submitted</h2>
-          <p className="text-sm text-muted-foreground">Thank you! Your assessment has been submitted and is being reviewed.</p>
-        </div>
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4">
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="text-center space-y-6 max-w-md w-full"
+        >
+          <div className="h-20 w-20 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto mb-2">
+            <CheckCircle2 className="h-10 w-10 text-emerald-400" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-3xl font-bold tracking-tight">Interview Completed!</h2>
+            <p className="text-muted-foreground italic">"Quality is not an act, it is a habit."</p>
+            <p className="text-sm text-muted-foreground px-4">
+              Thank you for your time, <span className="text-foreground font-semibold">{candidateName}</span>. 
+              Your responses have been securely submitted to our specialized hiring panel.
+            </p>
+          </div>
+          
+          <div className="bg-secondary/30 rounded-2xl p-6 border border-border/50 text-left space-y-4 backdrop-blur-sm">
+             <h4 className="text-xs font-bold uppercase tracking-widest text-primary flex items-center gap-2">
+               <Clock className="h-3 w-3" />
+               What happens next?
+             </h4>
+             <ul className="text-sm space-y-4 text-muted-foreground">
+               <li className="flex gap-3">
+                 <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center shrink-0 mt-0.5">
+                   <div className="h-1.5 w-1.5 rounded-full bg-primary" />
+                 </div>
+                 <span>Our engine is synthesizing your competency profile and technical insights.</span>
+               </li>
+               <li className="flex gap-3">
+                 <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center shrink-0 mt-0.5">
+                   <div className="h-1.5 w-1.5 rounded-full bg-primary" />
+                 </div>
+                 <span>Hiring leads will review the generated evaluation alongside your session transcript.</span>
+               </li>
+               <li className="flex gap-3">
+                 <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center shrink-0 mt-0.5">
+                   <div className="h-1.5 w-1.5 rounded-full bg-primary" />
+                 </div>
+                 <span>You will receive a formal update regarding your candidacy within 3-5 business days.</span>
+               </li>
+             </ul>
+          </div>
+
+          <div className="pt-6 space-y-4">
+            <div className="h-px bg-border/50 w-full" />
+            <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-medium">
+              We appreciate your interest in joining the team.
+            </p>
+          </div>
+        </motion.div>
       </div>
     );
   }
@@ -563,8 +601,7 @@ export default function CandidateInterview() {
     const behavioralCount = questions.filter((q) => q.question_type === "behavioral").length;
 
     const total = questions.length;
-    const p1End = Math.ceil(total / 3);
-    const p2End = Math.ceil((2 * total) / 3);
+    const p1End = Math.ceil(total / 2);
 
     return (
       <div className="min-h-screen bg-background flex flex-col">
@@ -583,7 +620,7 @@ export default function CandidateInterview() {
                 <Brain className="h-8 w-8 text-primary" />
               </div>
               <h2 className="text-2xl font-bold mb-2">Technical Assessment</h2>
-              <p className="text-sm text-muted-foreground mb-6">{questions.length} questions across 3 phases</p>
+              <p className="text-sm text-muted-foreground mb-6">{questions.length} questions across 2 phases</p>
 
               {/* Question type breakdown */}
               <div className="bg-secondary/50 rounded-lg p-4 text-sm text-muted-foreground space-y-2 mb-4">
@@ -613,12 +650,13 @@ export default function CandidateInterview() {
                   Interview Phases
                 </div>
                 <div className="divide-y divide-border/30">
-                  {([1, 2, 3] as Phase[]).map((phase) => {
+                  {([1, 2]).map((phase) => {
                     const cfg = phaseConfig[phase];
                     const PhaseIcon = cfg.icon;
-                    const start = phase === 1 ? 0 : phase === 2 ? p1End : p2End;
-                    const end = phase === 1 ? p1End : phase === 2 ? p2End : total;
+                    const start = phase === 1 ? 0 : p1End;
+                    const end = phase === 1 ? p1End : total;
                     const count = end - start;
+                    if (count <= 0) return null;
                     return (
                       <div key={phase} className="flex items-center gap-3 px-4 py-3">
                         <div className={`h-8 w-8 rounded-lg ${cfg.bgColor} flex items-center justify-center`}>
@@ -645,6 +683,14 @@ export default function CandidateInterview() {
             </div>
           </motion.div>
         </div>
+      </div>
+    );
+  }
+
+  if (showSystemCheck) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
+        <SystemCheck onComplete={handleSystemCheckComplete} />
       </div>
     );
   }
@@ -736,31 +782,17 @@ export default function CandidateInterview() {
   // ─── Agentic Voice Interview Logic ──────────────────────────────────────────
   if (useVoiceAgent) {
     return (
-      <div className="min-h-screen bg-background flex flex-col">
-        <div className="h-14 border-b border-border/50 bg-background/80 backdrop-blur-xl flex items-center justify-between px-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-              <Brain className="h-4 w-4 text-primary" />
-            </div>
-            <span className="text-base font-bold tracking-tight text-foreground">InterviewAI Agent</span>
-          </div>
-          <div className="flex items-center gap-1.5 text-sm">
-            <Clock className="h-3.5 w-3.5 text-primary" />
-            <span className="font-mono font-semibold text-xs">{formatTime(elapsed)}</span>
-          </div>
-        </div>
-        <div className="flex-1 overflow-hidden">
-          <VoiceInterviewAgent
-            interviewId={interview.id}
-            inviteToken={token!}
-            jobRole={interview.job_role}
-            onAdvance={(next) => {
-              toast({ title: `Round advanced to ${next}` });
-            }}
-            onComplete={() => setSubmitted(true)}
-          />
-        </div>
-      </div>
+      <VoiceInterviewAgent
+        interviewId={interview.id}
+        inviteToken={token!}
+        jobRole={interview.job_role}
+        candidateName={candidateName}
+        initialRound={interview.current_round}
+        onAdvance={(next) => {
+          toast({ title: `🎯 Moving to ${next} round...` });
+        }}
+        onComplete={() => setSubmitted(true)}
+      />
     );
   }
 
@@ -772,8 +804,7 @@ export default function CandidateInterview() {
 
   // Phase boundaries for progress visualization
   const total = questions.length;
-  const p1End = Math.ceil(total / 3);
-  const p2End = Math.ceil((2 * total) / 3);
+  const p1End = Math.ceil(total / 2);
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -818,26 +849,12 @@ export default function CandidateInterview() {
         </div>
         <div className="w-px bg-border/80" />
         {/* Phase 2 segment */}
-        <div className="relative" style={{ width: `${((p2End - p1End) / total) * 100}%` }}>
-          <div
-            className="h-full bg-amber-500 transition-all duration-300"
-            style={{
-              width: currentIdx >= p1End
-                ? currentIdx < p2End
-                  ? `${((currentIdx - p1End + 1) / (p2End - p1End)) * 100}%`
-                  : "100%"
-                : "0%",
-            }}
-          />
-        </div>
-        <div className="w-px bg-border/80" />
-        {/* Phase 3 segment */}
-        <div className="relative" style={{ width: `${((total - p2End) / total) * 100}%` }}>
+        <div className="relative flex-1">
           <div
             className="h-full bg-emerald-500 transition-all duration-300"
             style={{
-              width: currentIdx >= p2End
-                ? `${((currentIdx - p2End + 1) / (total - p2End)) * 100}%`
+              width: currentIdx >= p1End
+                ? `${((currentIdx - p1End + 1) / (total - p1End)) * 100}%`
                 : "0%",
             }}
           />
@@ -860,8 +877,8 @@ export default function CandidateInterview() {
               {/* Question text */}
               <h3 className="text-lg font-semibold text-foreground mb-6 leading-relaxed flex items-start gap-3">
                 <span className="flex-1">{currentQ.question_text}</span>
-                {/* TTS button — only in Phase 2 & 3 */}
-                {(currentPhase === 2 || currentPhase === 3) && (
+                {/* TTS button — only in Phase 2 */}
+                {(currentPhase === 2) && (
                   <button
                     onClick={() => isSpeaking ? stopSpeaking() : speakQuestion(currentQ.question_text)}
                     className={`shrink-0 p-2 rounded-lg transition-colors ${isSpeaking ? "bg-primary/20 text-primary" : "hover:bg-secondary text-muted-foreground"}`}
@@ -881,7 +898,7 @@ export default function CandidateInterview() {
               </div>
 
               {/* Answer area for non-coding questions */}
-              {currentType !== "coding" && currentPhase !== 3 && (
+              {currentType !== "coding" && currentPhase === 1 && (
                 <div className="relative group">
                   <textarea
                     value={answers[currentQ.id] || ""}
@@ -893,8 +910,8 @@ export default function CandidateInterview() {
                 </div>
               )}
 
-              {/* ─── Phase 3: Voice Interview UI ─── */}
-              {currentType !== "coding" && currentPhase === 3 && (
+              {/* ─── Phase 2: Voice Interview UI ─── */}
+              {currentType !== "coding" && currentPhase === 2 && (
                 <div className="flex flex-col items-center">
                   {/* Microphone area */}
                   <div className="relative flex items-center justify-center my-6">
@@ -1123,6 +1140,114 @@ export default function CandidateInterview() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ─── Sub-Components ───────────────────────────────────────────────────────────
+
+function SystemCheck({ onComplete }: { onComplete: () => void }) {
+  const [micState, setMicState] = useState<'pending' | 'success' | 'warning'>('pending');
+  const [camState, setCamState] = useState<'pending' | 'success' | 'warning'>('pending');
+  const [internetState, setInternetState] = useState<'pending' | 'success'>('pending');
+  const [checksComplete, setChecksComplete] = useState(false);
+
+  useEffect(() => {
+    const runCheck = async () => {
+      // Internet check (always succeeds if page loaded)
+      setTimeout(() => setInternetState('success'), 600);
+
+      // Microphone check - audio is important but non-blocking
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        setMicState('success');
+        stream.getTracks().forEach(t => t.stop());
+      } catch {
+        setMicState('warning'); // Warn, don't block
+      }
+
+      // Camera check - completely optional for voice-only interview
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        setCamState('success');
+        stream.getTracks().forEach(t => t.stop());
+      } catch {
+        setCamState('warning'); // Voice interview works without camera
+      }
+
+      // Mark checks as done after all complete
+      setTimeout(() => setChecksComplete(true), 800);
+    };
+    runCheck();
+  }, []);
+
+  return (
+    <motion.div 
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      className="card-elevated rounded-2xl border border-border/50 p-8 max-w-md w-full text-center space-y-6 shadow-2xl bg-background/50 backdrop-blur-2xl"
+    >
+      <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto">
+        <ShieldCheck className="h-8 w-8 text-primary" />
+      </div>
+      <div className="space-y-2">
+        <h3 className="text-xl font-bold tracking-tight">Pre-Interview Check</h3>
+        <p className="text-sm text-muted-foreground">Quick environment verification before we begin.</p>
+      </div>
+      
+      <div className="space-y-3 text-left">
+        <CheckItem icon={Wifi} label="Internet Connection" state={internetState === 'success' ? 'success' : 'pending'} optional={false} />
+        <CheckItem icon={Mic} label="Microphone" state={micState} optional={false} />
+        <CheckItem icon={Video} label="Camera" state={camState} optional={true} />
+      </div>
+
+      {checksComplete && micState === 'warning' && (
+        <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-400 text-left">
+          ⚠️ Microphone not detected. Please ensure browser permissions are granted for voice responses. You can still proceed and grant permission when prompted.
+        </div>
+      )}
+
+      <Button 
+        variant="hero" 
+        className="w-full h-12" 
+        onClick={onComplete} 
+        disabled={!checksComplete}
+      >
+        {!checksComplete ? (
+          <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Checking setup...</>
+        ) : (
+          <>Continue to Interview<ArrowRight className="h-4 w-4 ml-2" /></>
+        )}
+      </Button>
+
+      {checksComplete && (
+        <p className="text-[10px] text-muted-foreground">This is a voice interview. Use <strong>Chrome or Edge</strong> for best experience.</p>
+      )}
+    </motion.div>
+  );
+}
+
+function CheckItem({ icon: Icon, label, state, optional }: { icon: any, label: string, state: 'pending' | 'success' | 'warning', optional?: boolean }) {
+  return (
+    <div className="flex items-center justify-between p-4 rounded-xl bg-secondary/40 border border-border/50">
+      <div className="flex items-center gap-3">
+        <div className={`p-2 rounded-lg ${state === 'warning' ? 'bg-amber-500/10' : 'bg-primary/10'}`}>
+          <Icon className={`h-4 w-4 ${state === 'warning' ? 'text-amber-400' : 'text-primary'}`} />
+        </div>
+        <div>
+          <span className="text-sm font-medium">{label}</span>
+          {optional && <span className="text-[10px] text-muted-foreground ml-2">(optional)</span>}
+        </div>
+      </div>
+      {state === 'pending' 
+        ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+        : state === 'success' 
+          ? <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+          : <div className="flex items-center gap-1.5 text-xs text-amber-400 font-semibold">
+              <AlertCircle className="h-3.5 w-3.5" />
+              {optional ? "Not found" : "Unavailable"}
+            </div>
+      }
     </div>
   );
 }

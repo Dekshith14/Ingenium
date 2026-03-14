@@ -34,6 +34,8 @@ from auth import (
 from config import settings
 from database import engine, get_db
 from llm_service import (
+    _chat,
+    _extract_json,
     ai_interview,
     evaluate_interview,
     generate_questions,
@@ -534,63 +536,212 @@ async def ai_interview_endpoint(
     )
     history = [{"role": m.role, "content": m.content} for m in hist_result.scalars().all()]
 
-    # Save user message first
+    # Fetch selected questions for the current round
+    # Fetch all selected, then filter in Python to handle any case/whitespace issues
+    round_lower = body.round.strip().lower()
+    q_res = await db.execute(
+        select(InterviewQuestion).where(
+            and_(
+                InterviewQuestion.interview_id == body.interview_id,
+                InterviewQuestion.selected == True
+            )
+        ).order_by(InterviewQuestion.order_index)
+    )
+    all_selected = q_res.scalars().all()
+    selected_questions = [
+        {"id": str(q.id), "text": q.question_text}
+        for q in all_selected
+        if q.question_type.strip().lower() == round_lower
+    ]
+
+    # ── DEBUG: print exactly what questions we got for this round ──────────
+    print(f"\n{'='*60}")
+    print(f"[ROUND] {round_lower.upper()} | Interview: {body.interview_id}")
+    print(f"[ALL SELECTED] {len(all_selected)} total, types: {[q.question_type for q in all_selected]}")
+    print(f"[FOR THIS ROUND] {len(selected_questions)} question(s)")
+    for i, q in enumerate(selected_questions):
+        print(f"  Q{i+1}: {q['text'][:80]}...")
+    print(f"{'='*60}\n")
+
+    # Initialize structured memory
+    memory: Dict[str, Any] = dict(interview.structured_memory) if interview.structured_memory else {}
+
+    # ── P0: Save candidate answer to InterviewQuestion record ─────────────────
+    # MUST run BEFORE the state machine, because the state machine increments
+    # q_idx. We capture the index of the question currently being answered.
+    active_q_id = None
+    if body.message and selected_questions:
+        answering_q_idx   = memory.get("current_question_index", 0)
+        answering_f_count = memory.get("follow_up_count", 0)  # 0=initial, 1=fu1, 2=fu2
+
+        if answering_q_idx < len(selected_questions):
+            try:
+                active_q_id  = uuid.UUID(selected_questions[answering_q_idx]["id"])
+                q_res = await db.execute(
+                    select(InterviewQuestion).where(InterviewQuestion.id == active_q_id)
+                )
+                q_row = q_res.scalar_one_or_none()
+                if q_row:
+                    existing = (q_row.candidate_answer or "").strip()
+                    if not existing or answering_f_count == 0:
+                        q_row.candidate_answer = f"[Initial Answer]\n{body.message}"
+                    else:
+                        q_row.candidate_answer = (
+                            existing
+                            + f"\n\n[Follow-up {answering_f_count}]\n{body.message}"
+                        )
+                    print(f"[ANSWER SAVED] Q{answering_q_idx+1} "
+                          f"f={answering_f_count} ({len(body.message)} chars)")
+            except Exception as e:
+                print(f"[ANSWER SAVE ERROR] {e}")  # Non-fatal — interview continues
+
+    # 1. Update State Deterministically
+    stored_round = memory.get("current_round")
+
+    if body.message:
+        f_count = memory.get("follow_up_count", 0) + 1
+        q_idx   = memory.get("current_question_index", 0)
+
+        if f_count > 2:
+            # Max follow-ups reached — move to next question
+            f_count = 0
+            q_idx  += 1
+
+        memory["follow_up_count"]        = f_count
+        memory["current_question_index"] = q_idx
+    else:
+        # Start of round OR resume — reset only if round changed
+        if stored_round != body.round or "current_question_index" not in memory:
+            memory["follow_up_count"]        = 0
+            memory["current_question_index"] = 0
+            memory["current_round"]          = body.round
+
+    # 2. Detect end of round
+    if len(selected_questions) == 0:
+        should_advance_round = True
+    else:
+        should_advance_round = bool(
+            body.message and
+            memory["current_question_index"] >= len(selected_questions)
+        )
+
+    candidate_name = interview.candidate_name or "there"
+
+    # IMPORTANT: We do NOT call the LLM when advancing rounds.
+    # LLMs are conditioned to ask questions and will disobey "stop asking" instructions.
+    # Control messages (closing, transitions) are always hardcoded for reliability.
+    if should_advance_round:
+        if body.round == "behavioral":
+            # Final interview closing — deterministic, no LLM
+            if len(selected_questions) == 0:
+                closing_text_inner = "It looks like we don't have any behavioral questions scheduled."
+            else:
+                closing_text_inner = "That wraps up our behavioral questions."
+                
+            closing_text = (
+                f"{closing_text_inner} {candidate_name}, "
+                "thank you so much for your time and thoughtful responses today. "
+                "Our team will carefully review everything and you'll hear back from us "
+                "within 3 to 5 business days. It was a genuine pleasure speaking with you — "
+                "all the best, and take care!"
+            )
+        else:
+            # Technical → Behavioral transition — deterministic, no LLM
+            if len(selected_questions) == 0:
+                closing_text = f"We have no technical questions today, {candidate_name}. We will move straight to the behavioral section."
+            else:
+                closing_text = (
+                    f"Excellent, {candidate_name} — that covers our technical questions. "
+                    "I really appreciate your detailed answers. "
+                    "We'll now shift gears to a few situational questions to understand "
+                    "how you approach real-world team and problem-solving scenarios."
+                )
+        parsed = {
+            "response": closing_text,
+            "metadata": {}
+        }
+    else:
+        # Normal Q&A turn — LLM reads semantically, understands garbled words naturally
+        parsed = await ai_interview(
+            interview_id=body.interview_id,
+            message=body.message,
+            round=body.round,
+            job_role=body.job_role,
+            history=history,
+            jd_text=interview.jd_text,
+            structured_memory=memory,
+            selected_questions=selected_questions,
+            candidate_name=candidate_name
+        )
+
+    # 4. Sync metadata from AI response & Inject Backend State
+    # Ensure metadata is always a plain dict (LLM sometimes returns a string)
+    raw_meta = parsed.get("metadata", {})
+    parsed["metadata"] = raw_meta if isinstance(raw_meta, dict) else {}
+
+    # Inject authoritative backend state so UI is always accurate
+    parsed["metadata"]["current_question_index"] = memory.get("current_question_index", 0)
+    parsed["metadata"]["follow_up_count"]        = memory.get("follow_up_count", 0)
+    parsed["metadata"]["total_questions"]        = len(selected_questions)
+
+    # Update memory from AI metadata (difficulty tracking etc.) — only when LLM responded
+    ai_meta = parsed["metadata"]
+    if ai_meta.get("focusing_on"):
+        memory["current_focus_skill"] = str(ai_meta.get("focusing_on", "General"))
+    if ai_meta.get("difficulty_level"):
+        memory["difficulty_level"] = int(ai_meta.get("difficulty_level", 3))
+
+    # 5. Save State
+    interview.structured_memory = memory
     if body.message:
         db.add(InterviewMessage(
             interview_id=body.interview_id,
+            question_id=active_q_id,
             role="user",
             content=body.message,
             round=body.round,
         ))
         await db.flush()
 
-    parsed = await ai_interview(
-        interview_id=body.interview_id,
-        message=body.message,
-        round=body.round,
-        job_role=body.job_role,
-        history=history,
-        jd_text=interview.jd_text,
-        structured_memory=interview.structured_memory,
-    )
-
-    # Update structured memory from metadata
-    if "metadata" in parsed:
-        # Use dict constructor to be ultra-explicit for the linter
-        memory_data: Dict[str, Any] = dict(interview.structured_memory) if interview.structured_memory else {}
-        meta = parsed.get("metadata", {})
-        memory_data.update({
-            "current_focus_skill": str(meta.get("focusing_on", "")),
-            "difficulty_level":    int(meta.get("difficulty_level", 1)),
-            "state": "END" if parsed.get("shouldAdvance") else memory_data.get("state", "INTRO")
-        })
-        
-        interview.structured_memory = memory_data
-
     # Save AI response
     db.add(InterviewMessage(
         interview_id=body.interview_id,
+        question_id=active_q_id,
         role="ai",
         content=parsed.get("response", ""),
         round=body.round,
         metadata_={
-            "shouldAdvance":    parsed.get("shouldAdvance", False),
-            "confidence":       parsed.get("confidence", 0.5),
-            "codingChallenge":  parsed.get("codingChallenge"),
+            "shouldAdvance":    should_advance_round,
             "agent_metadata":   parsed.get("metadata"),
+            "analysis":         parsed.get("analysis"),
+            "follow_up_count":  memory["follow_up_count"],
+            "current_question_index": memory["current_question_index"]
         },
     ))
 
     # Advance round if needed
-    if parsed.get("shouldAdvance"):
-        round_order = {"technical": "behavioral"}
-        next_round = round_order.get(body.round)
-        if next_round:
+    round_order = {
+        "technical": "behavioral",
+        "behavioral": "completed"
+    }
+    next_round = round_order.get(body.round, "completed")
+
+    if should_advance_round:
+        if next_round != "completed":
+            # Advance to next round & RESET memory for fresh start
             interview.current_round = next_round
+            memory["current_question_index"] = 0
+            memory["follow_up_count"] = 0
+            memory["current_round"] = next_round
+            interview.structured_memory = memory
         else:
             interview.status = "completed"
 
     await db.commit()
+
+    # Always include shouldAdvance and nextRound so the frontend can act correctly
+    parsed["shouldAdvance"] = should_advance_round
+    parsed["nextRound"] = next_round if should_advance_round else None
     return parsed
 
 
@@ -631,26 +782,80 @@ async def generate_questions_endpoint(
             "state": "INTRO"
         }
 
-        # Phase 1 Optimization: Skip the 10-request loop for ideal answers + rubrics to stay under Groq RPM limits
-        print(f"--- [generate-questions] Skipping bulk rubric generation to stay under Rate Limits ---")
+        # Generate rubrics for ALL questions in ONE LLM call (avoids RPM limits)
+        # Each rubric contains key_concepts — the real-world approach used by
+        # Braintrust/Karat to evaluate ANY valid phrasing of a correct answer.
+        print(f"--- [generate-questions] Generating key-concept rubrics (1 batch call) ---")
+        rubric_map: Dict[int, Dict[str, Any]] = {}
+        try:
+            q_list_for_rubric = "\n".join(
+                f"{i+1}. [{q.get('question_type','technical')} / {q.get('difficulty','medium')}] {q['question_text']}"
+                for i, q in enumerate(questions_data)
+            )
+            batch_messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a senior technical interviewer building evaluation rubrics.\n"
+                        "For EACH question, generate 3-4 KEY CONCEPTS a good answer must demonstrate.\n"
+                        "Do NOT write a single correct answer — candidates express knowledge differently.\n"
+                        "Return ONLY valid JSON:\n"
+                        "{\n"
+                        '  "rubrics": [\n'
+                        '    {\n'
+                        '      "question_index": 0,\n'
+                        '      "key_concepts": ["concept1", "concept2", "concept3"],\n'
+                        '      "concept_weights": [35, 35, 30],\n'
+                        '      "evaluation_guide": "<1 sentence: what alternative phrasings to credit>",\n'
+                        '      "ideal_answer": "<brief reference answer for evaluator context only>"\n'
+                        "    }\n"
+                        "  ]\n"
+                        "}"
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Job Description Context:\n{body.jd_text[:1500]}\n\n"
+                        f"Generate rubrics for these {len(questions_data)} questions:\n"
+                        f"{q_list_for_rubric}"
+                    ),
+                },
+            ]
+            raw_batch = await _chat(batch_messages, temperature=0.2)
+            batch_parsed = _extract_json(raw_batch)
+            if batch_parsed and "rubrics" in batch_parsed:
+                for r in batch_parsed["rubrics"]:
+                    idx = r.get("question_index", -1)
+                    if isinstance(idx, int) and 0 <= idx < len(questions_data):
+                        rubric_map[idx] = {
+                            "key_concepts":     r.get("key_concepts", []),
+                            "concept_weights":  r.get("concept_weights", []),
+                            "evaluation_guide": r.get("evaluation_guide", ""),
+                        }
+                        rubric_map[idx]["_ideal"] = r.get("ideal_answer", "")
+                print(f"--- [generate-questions] Got rubrics for {len(rubric_map)}/{len(questions_data)} questions ---")
+        except Exception as e:
+            print(f"[RUBRIC BATCH WARN] {e} — questions saved without rubrics (evaluation will use generic scoring)")
+
         questions_to_insert = []
         for idx, q in enumerate(questions_data):
-            # We will generate these on-the-fly during evaluation or in Phase 2
-            ideal_data = {"ideal_answer": "Evaluation key will be generated during scoring.", "rubric": {}}
-
+            rdata   = rubric_map.get(idx, {})
+            rubric  = {k: v for k, v in rdata.items() if k != "_ideal"}
+            ideal   = rdata.get("_ideal", "")
             questions_to_insert.append(
                 InterviewQuestion(
                     interview_id=i_id,
                     question_text=q["question_text"],
                     question_type=q["question_type"],
                     difficulty=q.get("difficulty", "medium"),
-                    ideal_answer=ideal_data.get("ideal_answer", ""),
-                    rubric=ideal_data.get("rubric", {}),
+                    ideal_answer=ideal,
+                    rubric=rubric,
                     selected=False,
                     order_index=idx,
                 )
             )
-        
+
         for q in questions_to_insert:
             db.add(q)
         
