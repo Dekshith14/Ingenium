@@ -2,7 +2,7 @@
 config.py - Environment-driven settings for IntelliHire backend.
 """
 from typing import Optional
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict  # type: ignore
 
 
 class Settings(BaseSettings):

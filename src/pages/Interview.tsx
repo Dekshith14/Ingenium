@@ -15,7 +15,8 @@ import {
   updateQuestionSelection,
   getInterviewQuestions,
   generateInterviewLink,
-  extractText
+  extractText,
+  parseCodingQuestions
 } from "@/lib/api";
 
 const typeIcons: Record<string, any> = {
@@ -55,6 +56,7 @@ export default function Interview() {
   const [generatedLink, setGeneratedLink] = useState("");
   const [copied, setCopied] = useState(false);
   const [generatingLink, setGeneratingLink] = useState(false);
+  const [expandedQuestion, setExpandedQuestion] = useState<string | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) navigate("/auth");
@@ -89,6 +91,34 @@ export default function Interview() {
     setParsing(false);
   };
 
+  const handleUploadCodingQuestions = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setParsing(true);
+    try {
+      let activeId = interviewId;
+      if (!activeId) {
+        // Create a dummy / placeholder interview if none exists yet to anchor the upload
+        const interview = await createInterviewFromJD("Manual Question Upload");
+        setInterviewId(interview.id);
+        activeId = interview.id;
+      }
+      
+      const resp = await parseCodingQuestions(f, activeId);
+      if (resp.questions) {
+        setQuestions((prev) => [
+          ...prev,
+          ...resp.questions.map((q: any) => ({ ...q, selected: true }))
+        ]);
+        toast({ title: `Successfully parsed ${resp.count} coding questions` });
+      }
+    } catch (err: any) {
+      console.error("DEBUG: parseCodingQuestions failed:", err);
+      toast({ title: "Error parsing coding questions", description: err.message, variant: "destructive" });
+    }
+    setParsing(false);
+  };
+
 
   const handleGenerateQuestions = async () => {
     if (!jdText.trim()) {
@@ -105,8 +135,13 @@ export default function Interview() {
 
       // Generate questions
       const result = await generateQuestions(interview.id, jdText);
-      // Keep the DB default (selected: false) — recruiter must explicitly select questions
-      setQuestions(result.questions.map((q: any) => ({ ...q, selected: q.selected ?? false })));
+      
+      const allQuestions = [
+        ...(result.questions || []),
+        ...(result.coding_questions || [])
+      ];
+
+      setQuestions(allQuestions.map((q: any) => ({ ...q, selected: q.selected ?? false })));
       setStep("questions");
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -295,6 +330,44 @@ export default function Interview() {
                   </div>
                 )}
 
+                {/* Direct Coding Questions Upload */}
+                <div className="mb-6 p-4 rounded-xl border border-dashed border-accent/30 bg-accent/5">
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="text-sm font-medium flex items-center gap-2">
+                      <Code2 className="h-4 w-4 text-accent" />
+                      Upload Existing Coding Problems
+                    </label>
+                    <span className="text-[10px] text-muted-foreground uppercase bg-accent/10 px-1.5 py-0.5 rounded">Optional</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mb-3">If you have specific coding questions in a PDF/Doc, upload them here to use the exact text and test cases.</p>
+                  
+                  {questions.length > 0 && (
+                    <div className="mb-3 space-y-2">
+                       <p className="text-[10px] font-bold text-accent uppercase tracking-wider">Uploaded Questions</p>
+                       {questions.map((q, idx) => (
+                         <div key={idx} className="flex items-center justify-between bg-background/50 px-3 py-2 rounded-lg border border-accent/10 group">
+                           <div className="flex items-center gap-2 min-w-0">
+                             <CheckCircle2 className="h-3 w-3 text-accent shrink-0" />
+                             <span className="text-xs font-medium truncate">{q.question_text || q.title}</span>
+                           </div>
+                           <button 
+                             onClick={() => setQuestions(qs => qs.filter((_, i) => i !== idx))}
+                             className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
+                           >
+                             <Trash2 className="h-3.5 w-3.5" />
+                           </button>
+                         </div>
+                       ))}
+                    </div>
+                  )}
+
+                  <label className="flex items-center justify-center w-full h-10 rounded-lg border border-accent/30 bg-background hover:bg-accent/10 cursor-pointer transition-colors text-sm font-medium gap-2">
+                    <Upload className="h-4 w-4" />
+                    Upload Questions File
+                    <input type="file" className="hidden" accept=".pdf,.docx,.txt" onChange={handleUploadCodingQuestions} />
+                  </label>
+                </div>
+
                 {/* Or paste manually */}
                 <div className="mb-6">
                   <label className="text-sm font-medium mb-2 block">Or Paste Job Description</label>
@@ -307,10 +380,19 @@ export default function Interview() {
                   />
                 </div>
 
-                <Button variant="hero" className="w-full h-12" onClick={handleGenerateQuestions} disabled={generating || !jdText.trim()}>
-                  {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Brain className="h-4 w-4 mr-2" />}
-                  {generating ? "Generating Questions..." : "Generate Questions from JD"}
-                </Button>
+                <div className="space-y-3">
+                  <Button variant="hero" className="w-full h-12" onClick={handleGenerateQuestions} disabled={generating || !jdText.trim()}>
+                    {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Brain className="h-4 w-4 mr-2" />}
+                    {generating ? "Generating Questions..." : "Generate Questions from JD"}
+                  </Button>
+
+                  {!jdText.trim() && questions.length > 0 && (
+                    <Button variant="secondary" className="w-full h-12 border-accent/20 text-accent hover:bg-accent/5" onClick={() => setStep("questions")}>
+                      <Code2 className="h-4 w-4 mr-2" />
+                      Proceed with Uploaded Questions ({questions.length})
+                    </Button>
+                  )}
+                </div>
               </div>
             </motion.div>
           )}
@@ -368,10 +450,41 @@ export default function Interview() {
                               {q.selected && <Check className="h-3 w-3 text-primary-foreground" />}
                             </div>
                             <div className="flex-1 min-w-0">
-                              <p className="text-sm text-foreground leading-relaxed">{q.question_text}</p>
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-sm text-foreground leading-relaxed">{q.question_text}</p>
+                                {type === "coding" && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 w-6 p-0"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpandedQuestion(expandedQuestion === q.id ? null : q.id);
+                                    }}
+                                  >
+                                    <FileText className="h-4 w-4" />
+                                  </Button>
+                                )}
+                              </div>
                               <span className={`text-xs font-medium capitalize mt-1 inline-block ${difficultyColors[q.difficulty]}`}>
                                 {q.difficulty}
                               </span>
+                              {expandedQuestion === q.id && q.description && (
+                                <motion.div
+                                  initial={{ height: 0, opacity: 0 }}
+                                  animate={{ height: "auto", opacity: 1 }}
+                                  className="mt-3 p-3 rounded-lg bg-secondary/50 text-xs space-y-2 border border-border/30"
+                                >
+                                  <p className="font-semibold text-accent">Problem Description:</p>
+                                  <p className="text-muted-foreground whitespace-pre-wrap">{q.description}</p>
+                                  {q.constraints && (
+                                    <>
+                                      <p className="font-semibold text-accent mt-2">Constraints:</p>
+                                      <p className="text-muted-foreground">{q.constraints}</p>
+                                    </>
+                                  )}
+                                </motion.div>
+                              )}
                             </div>
                           </div>
                         ))}

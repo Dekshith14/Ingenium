@@ -75,9 +75,9 @@ export async function generateQuestions(interviewId: string, jdText: string) {
 }
 
 export async function updateQuestionSelection(interviewId: string, questions: any[]) {
-  const token = getStoredToken();
   for (const q of questions) {
-    await authFetch(`/rest/v1/interview_questions/${q.id}`, {
+    const table = q.question_type === "coding" ? "coding_questions" : "interview_questions";
+    await authFetch(`/rest/v1/${table}/${q.id}`, {
       method: "PATCH",
       body: JSON.stringify({ selected: q.selected }),
     });
@@ -251,6 +251,79 @@ export async function executeCode(
     throw new Error(err.error ?? err.detail ?? "Code execution failed");
   }
   return response.json();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Coding Round (NEW)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export async function getCodingQuestions() {
+  return authFetch("/rest/v1/coding_questions");
+}
+
+export async function getCodingQuestionsByInterview(interviewId: string) {
+  const res = await fetch(`${BASE}/rest/v1/coding_questions/by-interview/${interviewId}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Failed to fetch questions" }));
+    throw new Error(err.detail ?? "Failed to fetch questions");
+  }
+  return res.json();
+}
+
+export async function createCodingQuestion(question: any) {
+  return authFetch("/rest/v1/coding_questions", {
+    method: "POST",
+    body: JSON.stringify(question),
+  });
+}
+
+export async function parseCodingQuestions(file: File, interviewId?: string) {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append("file", file);
+  if (interviewId) formData.append("interview_id", interviewId);
+
+  const res = await fetch(`${BASE}/functions/v1/parse-coding-questions`, {
+    method: "POST",
+    headers: {
+      ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+    },
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Parsing failed" }));
+    throw new Error(err.detail ?? "Failed to parse questions from file");
+  }
+  return res.json();
+}
+
+export async function generateCodingQuestionsFromJD(jdText: string) {
+  return authFetch("/functions/v1/generate-coding-questions", {
+    method: "POST",
+    body: JSON.stringify({ jd_text: jdText }),
+  });
+}
+
+export async function submitCodingSolution(token: string, payload: { interview_id: string, question_id: string, code: string, language: string }) {
+  const res = await fetch(`${BASE}/functions/v1/submit-coding-solution`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-invite-token": token,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Submission failed" }));
+    throw new Error(err.detail ?? "Failed to submit solution");
+  }
+  return res.json();
+}
+
+export async function getCodingResults(interviewId: string) {
+  return authFetch(`/rest/v1/coding_results/${interviewId}`);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

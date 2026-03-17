@@ -6,14 +6,14 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 import uuid
 
-from sqlalchemy import (
+from sqlalchemy import (  # type: ignore
     Boolean, CheckConstraint, Column, ForeignKey, Index, Integer,
     String, Text, DateTime, func
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import DeclarativeBase, relationship
+from sqlalchemy.dialects.postgresql import JSONB, UUID  # type: ignore
+from sqlalchemy.orm import DeclarativeBase, relationship  # type: ignore
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field  # type: ignore
 
 
 # ─────────────────────────────────────────────
@@ -85,6 +85,7 @@ class Interview(Base):
     messages   = relationship("InterviewMessage",   back_populates="interview", cascade="all, delete-orphan")
     questions  = relationship("InterviewQuestion",  back_populates="interview", cascade="all, delete-orphan")
     code_subs  = relationship("CodeSubmission",     back_populates="interview", cascade="all, delete-orphan")
+    coding_submissions = relationship("CandidateSubmission", back_populates="interview", cascade="all, delete-orphan")
 
     __table_args__ = (
         CheckConstraint(
@@ -161,6 +162,70 @@ class CodeSubmission(Base):
         ),
         Index("idx_code_submissions_interview_id", "interview_id"),
     )
+
+
+class CodingQuestion(Base):
+    __tablename__ = "coding_questions"
+
+    id           = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    interview_id = Column(UUID(as_uuid=True), ForeignKey("interviews.id", ondelete="CASCADE"))
+    title        = Column(Text, nullable=False)
+    difficulty   = Column(String, nullable=False, default="medium")
+    description  = Column(Text, nullable=False)
+    constraints  = Column(Text)
+    starter_code = Column(JSONB, nullable=False, default={})
+    created_by   = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    selected     = Column(Boolean, nullable=False, default=False)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+
+    test_cases  = relationship("CodingTestCase", back_populates="question", cascade="all, delete-orphan")
+    submissions = relationship("CandidateSubmission", back_populates="question", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        CheckConstraint(
+            "difficulty IN ('easy','medium','hard')",
+            name="coding_questions_difficulty_check"
+        ),
+    )
+
+
+class CodingTestCase(Base):
+    __tablename__ = "coding_test_cases"
+
+    id              = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    question_id     = Column(UUID(as_uuid=True), ForeignKey("coding_questions.id", ondelete="CASCADE"), nullable=False)
+    input           = Column(Text, nullable=False)
+    expected_output = Column(Text, nullable=False)
+    is_hidden       = Column(Boolean, nullable=False, default=False)
+
+    question = relationship("CodingQuestion", back_populates="test_cases")
+
+
+class CandidateSubmission(Base):
+    __tablename__ = "candidate_submissions"
+
+    id           = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    interview_id = Column(UUID(as_uuid=True), ForeignKey("interviews.id", ondelete="CASCADE"), nullable=False)
+    question_id  = Column(UUID(as_uuid=True), ForeignKey("coding_questions.id", ondelete="CASCADE"), nullable=False)
+    code         = Column(Text, nullable=False)
+    language     = Column(String, nullable=False)
+    submitted_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    interview = relationship("Interview", back_populates="coding_submissions")
+    question  = relationship("CodingQuestion", back_populates="submissions")
+    result    = relationship("CodingResult", back_populates="submission", uselist=False, cascade="all, delete-orphan")
+
+
+class CodingResult(Base):
+    __tablename__ = "coding_results"
+
+    submission_id  = Column(UUID(as_uuid=True), ForeignKey("candidate_submissions.id", ondelete="CASCADE"), primary_key=True)
+    passed_cases   = Column(Integer, nullable=False, default=0)
+    failed_cases   = Column(Integer, nullable=False, default=0)
+    execution_time = Column(String)
+    score          = Column(Integer, nullable=False, default=0)
+
+    submission = relationship("CandidateSubmission", back_populates="result")
 
 
 class InterviewQuestion(Base):
@@ -362,3 +427,60 @@ class CandidateDetailsUpdate(BaseModel):
     name:       str
     email:      str
     experience: str
+
+
+# --- Coding Round ---
+
+class CodingTestCaseCreate(BaseModel):
+    input:           str
+    expected_output: str
+    is_hidden:       bool = False
+
+
+class CodingQuestionCreate(BaseModel):
+    title:        str
+    difficulty:   str
+    description:  str
+    constraints:  Optional[str] = None
+    starter_code: Dict[str, str]
+    test_cases:   List[CodingTestCaseCreate]
+
+
+class CodingQuestionOut(BaseModel):
+    id:           str
+    title:        str
+    difficulty:   str
+    description:  str
+    constraints:  Optional[str]
+    starter_code: Dict[str, str]
+    created_at:   str
+
+    model_config = {"from_attributes": True}
+
+
+class CodingSubmissionCreate(BaseModel):
+    interview_id: str
+    question_id:  str
+    code:         str
+    language:     str
+
+
+class CodingResultOut(BaseModel):
+    passed_cases:   int
+    failed_cases:   int
+    execution_time: Optional[str]
+    score:          int
+
+    model_config = {"from_attributes": True}
+
+
+class CodingSubmissionOut(BaseModel):
+    id:           str
+    interview_id: str
+    question_id:  str
+    code:         str
+    language:     str
+    submitted_at: str
+    result:       Optional[CodingResultOut] = None
+
+    model_config = {"from_attributes": True}

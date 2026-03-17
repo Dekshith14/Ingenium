@@ -259,6 +259,11 @@ export default function VoiceInterviewAgent({
         // AI already said the bridge ("We'll now shift to behavioral questions")
         // Fire behavioral intro immediately — no splash, no timer.
         onAdvance(nextRound);
+        if (nextRound === "coding") {
+            inFlightRef.current = false;
+            handledTransition = true;
+            return; // EXIT - parent will switch views
+        }
         roundRef.current = nextRound;
         setCurrentRound(nextRound);
         setMessages([]);

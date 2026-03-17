@@ -14,6 +14,8 @@ import {
   updateInterviewStatus, executeCode, saveCandidateDetails, submitInterviewForScoring,
 } from "@/lib/api";
 import VoiceInterviewAgent from "@/components/interview/VoiceInterviewAgent";
+import CodeInterviewRound from "@/components/interview/CodeInterviewRound";
+import { getCodingQuestionsByInterview } from "@/lib/api";
 
 const typeIcons: Record<string, any> = {
   technical: Lightbulb,
@@ -58,6 +60,14 @@ const phaseConfig: Record<number, { label: string; icon: any; color: string; bgC
     bgColor: "bg-emerald-500/10",
     description: "Listen to the question, then speak your answer",
     questionType: "behavioral",
+  },
+  3: {
+    label: "Coding Round",
+    icon: Code2,
+    color: "text-accent",
+    bgColor: "bg-accent/10",
+    description: "Solve a coding problem in the integrated editor",
+    questionType: "coding",
   },
 };
 
@@ -121,6 +131,9 @@ export default function CandidateInterview() {
 
   // Agentic Voice Flow
   const [useVoiceAgent, setUseVoiceAgent] = useState(false);
+  const [codingQuestions, setCodingQuestions] = useState<any[]>([]);
+  const [currentCodingIdx, setCurrentCodingIdx] = useState(0);
+  const [isCodingRound, setIsCodingRound] = useState(false);
 
   useEffect(() => {
     // Reset all state when token changes
@@ -154,7 +167,16 @@ export default function CandidateInterview() {
       } else if (data.status === "in_progress") {
         setShowDetails(false);
         setShowStart(false);
-        setUseVoiceAgent(true); // Restore premium AI voice interface
+        if (data.current_round === "coding") {
+          setIsCodingRound(true);
+        } else {
+          setUseVoiceAgent(true); // Restore premium AI voice interface
+        }
+      }
+
+      if (data.current_round === "coding" || data.status === "in_progress") {
+          const cqs = await getCodingQuestionsByInterview(data.id);
+          setCodingQuestions(cqs);
       }
 
       const qs = await getCandidateQuestions(token!);
@@ -747,17 +769,17 @@ export default function CandidateInterview() {
 
                 {splashPhase === 1 && (
                   <p className="text-xs text-muted-foreground/80 mb-6">
-                    Technical questions will appear on screen. Read carefully and type your answers. No audio features in this round.
+                    Technical Round: The AI will ask you technical questions. Respond using your voice. Your answers will be transcribed and evaluated.
                   </p>
                 )}
                 {splashPhase === 2 && (
                   <p className="text-xs text-muted-foreground/80 mb-6">
-                    Coding questions will be read aloud. Use the code editor to write your solution and run it.
+                    Behavioral Round: We'll discuss your background and soft skills. Speak naturally as if in a real conversation.
                   </p>
                 )}
                 {splashPhase === 3 && (
                   <p className="text-xs text-muted-foreground/80 mb-6">
-                    Behavioral questions will be read aloud. Use the microphone to speak your answers — they'll be transcribed automatically.
+                    Coding Round: You'll be given a coding challenge. Use the integrated Monaco Editor to write and test your solution.
                   </p>
                 )}
               </motion.div>
@@ -788,10 +810,34 @@ export default function CandidateInterview() {
         jobRole={interview.job_role}
         candidateName={candidateName}
         initialRound={interview.current_round}
-        onAdvance={(next) => {
+        onAdvance={async (next) => {
+          if (next === "coding") {
+            const cqs = await getCodingQuestionsByInterview(interview.id);
+            setCodingQuestions(cqs);
+            setIsCodingRound(true);
+            setUseVoiceAgent(false);
+          }
           toast({ title: `🎯 Moving to ${next} round...` });
         }}
         onComplete={() => setSubmitted(true)}
+      />
+    );
+  }
+
+  if (isCodingRound && codingQuestions.length > 0) {
+    return (
+      <CodeInterviewRound
+        interviewId={interview.id}
+        inviteToken={token!}
+        question={codingQuestions[currentCodingIdx]}
+        onComplete={() => {
+          if (currentCodingIdx < codingQuestions.length - 1) {
+            setCurrentCodingIdx(prev => prev + 1);
+          } else {
+            setSubmitted(true);
+            setIsCodingRound(false);
+          }
+        }}
       />
     );
   }

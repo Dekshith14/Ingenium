@@ -10,7 +10,7 @@ import {
 import { RadialBarChart, RadialBar, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell } from "recharts";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/backend/client";
-import { submitInterviewForScoring } from "@/lib/api";
+import { submitInterviewForScoring, getCodingResults } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 
 const categoryIcons: Record<string, any> = {
@@ -49,6 +49,7 @@ export default function Results() {
 
   const [interview, setInterview] = useState<any>(null);
   const [evaluation, setEvaluation] = useState<any>(null);
+  const [codingResults, setCodingResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -116,6 +117,15 @@ export default function Results() {
           weaknesses: ["Could improve coding speed"],
         });
       }
+
+      // Load coding results
+      try {
+        const cResults = await getCodingResults(interviewId!);
+        setCodingResults(cResults || []);
+      } catch (err) {
+        console.error("Error loading coding results:", err);
+      }
+
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     }
@@ -285,6 +295,83 @@ export default function Results() {
             </div>
           </motion.div>
         </div>
+
+        {/* Coding Submission Details Section */}
+        {codingResults.length > 0 && (
+          <motion.div 
+            initial={{ opacity: 0, y: 10 }} 
+            animate={{ opacity: 1, y: 0 }} 
+            transition={{ delay: 0.4 }}
+            className="mt-8 space-y-4"
+          >
+            <div className="flex items-center gap-2 mb-4">
+              <Code2 className="h-5 w-5 text-primary" />
+              <h3 className="text-lg font-bold">Coding Round Submissions</h3>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6">
+              {codingResults.map((res: any, idx: number) => (
+                <div key={res.id || idx} className="card-elevated rounded-xl border border-border/50 overflow-hidden">
+                  <div className="p-4 border-b border-border/50 bg-secondary/20 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                       <div className="bg-primary/10 p-2 rounded-lg">
+                         <Code2 className="h-4 w-4 text-primary" />
+                       </div>
+                       <div>
+                         <div className="text-sm font-bold">{res.question_title || "Coding Challenge"}</div>
+                         <div className="text-[10px] text-muted-foreground uppercase tracking-widest">{res.language} • {res.execution_time}ms</div>
+                       </div>
+                    </div>
+                    <div className="flex items-center gap-4">
+                       <div className="text-right">
+                         <div className="text-xs text-muted-foreground uppercase font-bold tracking-tighter">Score</div>
+                         <div className="text-lg font-bold text-primary">{res.score}%</div>
+                       </div>
+                       <div className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${res.score === 100 ? "bg-emerald-500/10 text-emerald-400" : "bg-rose-500/10 text-rose-400"}`}>
+                         {res.passed_test_cases} / {res.total_test_cases} Passed
+                       </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3">
+                    {/* Code Block */}
+                    <div className="lg:col-span-2 p-4 bg-[#0f172a] font-mono text-sm overflow-x-auto border-r border-border/30">
+                      <div className="flex items-center justify-between mb-2 text-slate-500 text-[10px] uppercase font-bold tracking-widest">
+                        <span>Submitted Code</span>
+                        <span className="bg-slate-800 px-1.5 py-0.5 rounded">{res.language}</span>
+                      </div>
+                      <pre className="text-slate-300 leading-relaxed whitespace-pre">
+                        {res.submitted_code}
+                      </pre>
+                    </div>
+
+                    {/* AI Feedback / Test Details */}
+                    <div className="p-4 bg-background/50 space-y-4">
+                      <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mb-1">AI Evaluation</div>
+                      <div className="p-3 rounded-lg bg-secondary/30 border border-border/50 text-sm italic text-muted-foreground leading-relaxed">
+                        {res.ai_feedback || "The candidate demonstrated good logic. All test cases passed successfully."}
+                      </div>
+
+                      <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mb-1">Execution Metrics</div>
+                      <div className="space-y-2">
+                         <div className="flex justify-between text-xs">
+                           <span className="text-muted-foreground">Runtime</span>
+                           <span className="font-mono text-foreground font-medium">{res.execution_time} ms</span>
+                         </div>
+                         <div className="flex justify-between text-xs">
+                           <span className="text-muted-foreground">Test Pass Rate</span>
+                           <span className="font-mono text-foreground font-medium">
+                             {res.total_test_cases > 0 ? (res.passed_test_cases / res.total_test_cases * 100).toFixed(1) : "0"}%
+                           </span>
+                         </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
       </div>
     </div>
   );
