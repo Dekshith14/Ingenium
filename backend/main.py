@@ -13,27 +13,28 @@ AI routes:    /functions/v1/<function-name>
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status, File, UploadFile, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.middleware.cors import CORSMiddleware
-import httpx
-import docx
-import fitz  # PyMuPDF
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status, File, UploadFile, Request, Form  # type: ignore
+from fastapi.exceptions import RequestValidationError  # type: ignore
+from fastapi.responses import JSONResponse  # type: ignore
+from fastapi.middleware.cors import CORSMiddleware  # type: ignore
+import httpx  # type: ignore
+import docx  # type: ignore
+import fitz  # type: ignore # PyMuPDF
 import io
-from sqlalchemy import and_, select
-from sqlalchemy.ext.asyncio import AsyncSession
+import time
+from sqlalchemy import and_, select  # type: ignore
+from sqlalchemy.ext.asyncio import AsyncSession  # type: ignore
 
-from auth import (
+from auth import (  # type: ignore
     create_access_token,
     get_current_user,
     get_optional_user,
     hash_password,
     verify_password,
 )
-from config import settings
-from database import engine, get_db
-from llm_service import (
+from config import settings  # type: ignore
+from database import engine, get_db  # type: ignore
+from llm_service import (  # type: ignore
     _chat,
     _extract_json,
     ai_interview,
@@ -41,11 +42,11 @@ from llm_service import (
     generate_questions,
     score_answers,
 )
-from evaluation_service import (
+from evaluation_service import (  # type: ignore
     evaluate_all_answers,
     generate_ideal_answer_and_rubric,
 )
-from models import (
+from models import (  # type: ignore
     AIInterviewRequest,
     Base,
     CandidateDetailsUpdate,
@@ -57,6 +58,12 @@ from models import (
     InterviewMessage,
     InterviewOut,
     InterviewQuestion,
+    CandidateSubmission,
+    CodingQuestion,
+    CodingQuestionCreate,
+    CodingResult,
+    CodingSubmissionCreate,
+    CodingTestCase,
     InterviewUpdate,
     CodeSubmission,
     MessageOut,
@@ -79,15 +86,19 @@ app = FastAPI(title="IntelliHire Local API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        settings.FRONTEND_ORIGIN,
         "http://localhost:8080",
         "http://127.0.0.1:8080",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
         "http://localhost:5173",
+        "http://127.0.0.1:5173",
         "http://localhost:3000",
+        "http://127.0.0.1:3000",
     ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],
 )
 
 
@@ -95,8 +106,56 @@ app.add_middleware(
 async def log_requests(request: Request, call_next):
     origin = request.headers.get("origin")
     print(f"DEBUG: Incoming {request.method} {request.url} from {origin}")
-    response = await call_next(request)
-    return response
+    try:
+        response = await call_next(request)
+        return response
+    except Exception as e:
+        import traceback
+        err_trace = traceback.format_exc()
+        print(f"DEBUG: CRASH in middleware: {str(e)}")
+        with open("crash.log", "a") as f:
+            f.write(f"\n--- CRASH AT {time.ctime()} ---\n")
+            f.write(err_trace)
+            f.write("\n----------------------------\n")
+        
+        # Determine safe CORS origin for error responses
+        safe_origin = origin if origin else "http://localhost:8081"
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Internal Server Error", 
+                "error": str(e),
+                "traceback": err_trace
+            },
+            headers={
+                "Access-Control-Allow-Origin": safe_origin,
+                "Access-Control-Allow-Credentials": "true"
+            }
+        )
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    import traceback
+    err_trace = traceback.format_exc()
+    print(f"DEBUG: Global exception caught: {str(exc)}")
+    with open("crash.log", "a") as f:
+        f.write(f"\n--- GLOBAL EXCEPTION AT {time.ctime()} ---\n")
+        f.write(err_trace)
+        f.write("\n----------------------------\n")
+    origin = request.headers.get("origin")
+    safe_origin = origin if origin else "http://localhost:8081"
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "Internal Server Error", 
+            "error": str(exc),
+            "traceback": err_trace
+        },
+        headers={
+            "Access-Control-Allow-Origin": safe_origin,
+            "Access-Control-Allow-Credentials": "true"
+        }
+    )
 
 
 @app.on_event("startup")
@@ -243,6 +302,49 @@ async def get_user(current_user: User = Depends(get_current_user)):
 # ═════════════════════════════════════════════
 # INTERVIEWS  /rest/v1/interviews
 # ═════════════════════════════════════════════
+
+@app.get("/rest/v1/interviews/{i_id}")
+async def get_interview(
+    i_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        u_id = uuid.UUID(i_id)
+        result = await db.execute(select(Interview).where(Interview.id == u_id))
+        interview = result.scalar_one_or_none()
+        if not interview:
+            raise HTTPException(404, "Interview not found")
+        if interview.user_id != current_user.id:
+            raise HTTPException(403, "Forbidden")
+        return interview
+    except ValueError:
+        raise HTTPException(400, "Invalid UUID format")
+
+@app.patch("/rest/v1/interviews/{i_id}")
+async def patch_interview(
+    i_id: str,
+    body: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        u_id = uuid.UUID(i_id)
+        result = await db.execute(select(Interview).where(Interview.id == u_id))
+        interview = result.scalar_one_or_none()
+        if not interview:
+            raise HTTPException(404, "Interview not found")
+        if interview.user_id != current_user.id:
+            raise HTTPException(403, "Forbidden")
+        
+        for k, v in body.items():
+            if hasattr(interview, k):
+                setattr(interview, k, v)
+        
+        await db.commit()
+        return {"status": "ok"}
+    except ValueError:
+        raise HTTPException(400, "Invalid UUID font")
 
 @app.get("/rest/v1/interviews")
 async def list_interviews(
@@ -662,7 +764,7 @@ async def ai_interview_endpoint(
         }
     else:
         # Normal Q&A turn — LLM reads semantically, understands garbled words naturally
-        parsed = await ai_interview(
+        parsed_res = await ai_interview(
             interview_id=body.interview_id,
             message=body.message,
             round=body.round,
@@ -673,16 +775,26 @@ async def ai_interview_endpoint(
             selected_questions=selected_questions,
             candidate_name=candidate_name
         )
+        if not isinstance(parsed_res, dict):
+            parsed_res = {"message": str(parsed_res)}
+        parsed = parsed_res
 
-    # 4. Sync metadata from AI response & Inject Backend State
+    # Sync metadata from AI response & Inject Backend State
     # Ensure metadata is always a plain dict (LLM sometimes returns a string)
-    raw_meta = parsed.get("metadata", {})
-    parsed["metadata"] = raw_meta if isinstance(raw_meta, dict) else {}
-
+    meta_raw = {}
+    if isinstance(parsed, dict):
+        meta_raw = parsed.get("metadata", {})
+        if not isinstance(meta_raw, dict):
+            meta_raw = {}
+    
     # Inject authoritative backend state so UI is always accurate
-    parsed["metadata"]["current_question_index"] = memory.get("current_question_index", 0)
-    parsed["metadata"]["follow_up_count"]        = memory.get("follow_up_count", 0)
-    parsed["metadata"]["total_questions"]        = len(selected_questions)
+    meta_dict: Dict[str, Any] = dict(meta_raw)
+    meta_dict["current_question_index"] = memory.get("current_question_index", 0)
+    meta_dict["follow_up_count"]        = memory.get("follow_up_count", 0)
+    meta_dict["total_questions"]        = len(selected_questions)
+    
+    if isinstance(parsed, dict):
+        parsed["metadata"] = meta_dict
 
     # Update memory from AI metadata (difficulty tracking etc.) — only when LLM responded
     ai_meta = parsed["metadata"]
@@ -722,7 +834,8 @@ async def ai_interview_endpoint(
     # Advance round if needed
     round_order = {
         "technical": "behavioral",
-        "behavioral": "completed"
+        "behavioral": "coding",
+        "coding": "completed"
     }
     next_round = round_order.get(body.round, "completed")
 
@@ -740,9 +853,11 @@ async def ai_interview_endpoint(
     await db.commit()
 
     # Always include shouldAdvance and nextRound so the frontend can act correctly
-    parsed["shouldAdvance"] = should_advance_round
-    parsed["nextRound"] = next_round if should_advance_round else None
+    if isinstance(parsed, dict):
+        parsed["shouldAdvance"] = should_advance_round
+        parsed["nextRound"] = next_round if should_advance_round else None
     return parsed
+
 
 
 @app.post("/functions/v1/generate-questions")
@@ -752,23 +867,45 @@ async def generate_questions_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     print(f"--- [generate-questions] Starting for interview {body.interview_id} ---")
+    # Ensure safe defaults so these variables are ALWAYS defined, even if an exception
+    # occurs before entering the main try block.
+    conceptual_data: List[Dict[str, Any]] = []
+    coding_data: List[Dict[str, Any]] = []
     try:
-        questions_data = await generate_questions(body.jd_text)
-        print(f"--- [generate-questions] AI generated {len(questions_data)} questions ---")
-
         # Ensure interview_id is a valid UUID object
         try:
-            if isinstance(body.interview_id, str):
-                i_id = uuid.UUID(body.interview_id)
-            else:
-                i_id = body.interview_id
-        except Exception:
-            raise HTTPException(400, "Invalid interview_id format")
+            if not body.interview_id:
+                raise ValueError("interview_id is required")
+            i_id = uuid.UUID(str(body.interview_id))
+        except Exception as e:
+            print(f"DEBUG: generate-questions invalid interview_id: {body.interview_id} - {e}")
+            raise HTTPException(400, f"Invalid interview_id format: {e}")
 
-        # Fetch and update Interview with jd_text and initial memory
+        # 1. Generate Conceptual Questions (Technical & Behavioral)
+        try:
+            conceptual_data = await generate_questions(body.jd_text)
+            if conceptual_data is None:
+                conceptual_data = []
+            print(f"--- [generate-questions] AI generated {len(conceptual_data)} conceptual questions ---")
+        except Exception as ce:
+            print(f"[WARN] Conceptual question generation failed: {ce}")
+            conceptual_data = []
+
+        # 2. Generate DSA Coding Questions
+        try:
+            coding_data = await generate_coding_questions_from_jd_internal(body.jd_text, str(i_id), db, current_user)
+            if not isinstance(coding_data, list):
+                coding_data = []
+        except Exception as cqe:
+            print(f"[WARN] Coding question generation from JD failed: {cqe}")
+            coding_data = []
+        print(f"--- [generate-questions] AI generated {len(coding_data)} coding problems ---")
+
+        # Fetch and update Interview
         res = await db.execute(select(Interview).where(Interview.id == i_id))
         interview = res.scalar_one_or_none()
         if not interview:
+            print(f"DEBUG: generate-questions Interview {i_id} NOT found in DB")
             raise HTTPException(404, "Interview not found")
         
         interview.jd_text = body.jd_text
@@ -790,7 +927,7 @@ async def generate_questions_endpoint(
         try:
             q_list_for_rubric = "\n".join(
                 f"{i+1}. [{q.get('question_type','technical')} / {q.get('difficulty','medium')}] {q['question_text']}"
-                for i, q in enumerate(questions_data)
+                for i, q in enumerate(conceptual_data)
             )
             batch_messages = [
                 {
@@ -817,7 +954,7 @@ async def generate_questions_endpoint(
                     "role": "user",
                     "content": (
                         f"Job Description Context:\n{body.jd_text[:1500]}\n\n"
-                        f"Generate rubrics for these {len(questions_data)} questions:\n"
+                        f"Generate rubrics for these {len(conceptual_data)} questions:\n"
                         f"{q_list_for_rubric}"
                     ),
                 },
@@ -827,19 +964,19 @@ async def generate_questions_endpoint(
             if batch_parsed and "rubrics" in batch_parsed:
                 for r in batch_parsed["rubrics"]:
                     idx = r.get("question_index", -1)
-                    if isinstance(idx, int) and 0 <= idx < len(questions_data):
+                    if isinstance(idx, int) and 0 <= idx < len(conceptual_data):
                         rubric_map[idx] = {
                             "key_concepts":     r.get("key_concepts", []),
                             "concept_weights":  r.get("concept_weights", []),
                             "evaluation_guide": r.get("evaluation_guide", ""),
                         }
                         rubric_map[idx]["_ideal"] = r.get("ideal_answer", "")
-                print(f"--- [generate-questions] Got rubrics for {len(rubric_map)}/{len(questions_data)} questions ---")
+                print(f"--- [generate-questions] Got rubrics for {len(rubric_map)}/{len(conceptual_data)} questions ---")
         except Exception as e:
             print(f"[RUBRIC BATCH WARN] {e} — questions saved without rubrics (evaluation will use generic scoring)")
 
         questions_to_insert = []
-        for idx, q in enumerate(questions_data):
+        for idx, q in enumerate(conceptual_data):
             rdata   = rubric_map.get(idx, {})
             rubric  = {k: v for k, v in rdata.items() if k != "_ideal"}
             ideal   = rdata.get("_ideal", "")
@@ -865,10 +1002,20 @@ async def generate_questions_endpoint(
         returned_questions = []
         for q in questions_to_insert:
             await db.refresh(q)
-            returned_questions.append(_question_to_dict(q))
+            returned_questions.append({
+                "id": str(q.id),
+                "question_text": q.question_text,
+                "question_type": q.question_type,
+                "difficulty": q.difficulty,
+                "selected": q.selected
+            })
 
-        print(f"--- [generate-questions] Successfully saved {len(returned_questions)} questions ---")
-        return {"questions": returned_questions}
+        print(f"--- [generate-questions] Successfully saved {len(returned_questions)} conceptual questions ---")
+
+        return {
+            "questions": returned_questions,
+            "coding_questions": coding_data
+        }
     except Exception as e:
         import traceback
         print(f"!!! Error in generate_questions_endpoint: {e}")
@@ -1138,7 +1285,14 @@ async def extract_text_endpoint(
             text = "\n".join([p.text for p in doc.paragraphs])
         else:
             # Fallback to UTF-8 text
-            text = content.decode("utf-8", errors="ignore")
+            try:
+                if isinstance(content, bytes):
+                    text = content.decode("utf-8", errors="ignore")
+                else:
+                    text = str(content)
+            except Exception:
+                # Fallback for binary files if necessary
+                return {"text": "[Binary content cannot be previewed directly]"}
 
         if not text.strip():
             raise ValueError("No text could be extracted from the document.")
@@ -1146,3 +1300,521 @@ async def extract_text_endpoint(
         return {"text": text}
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to extract text: {str(e)}")
+
+
+# ═════════════════════════════════════════════
+# CODING ROUND (NEW)
+# ═════════════════════════════════════════════
+
+@app.get("/rest/v1/coding_questions")
+async def list_coding_questions(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(CodingQuestion).order_by(CodingQuestion.created_at.desc()))
+    return [
+        {
+            "id": str(q.id),
+            "interview_id": str(q.interview_id) if q.interview_id else None,
+            "title": q.title,
+            "difficulty": q.difficulty,
+            "description": q.description,
+            "constraints": q.constraints,
+            "starter_code": q.starter_code,
+            "created_at": q.created_at.isoformat(),
+        }
+        for q in result.scalars().all()
+    ]
+
+
+@app.get("/rest/v1/coding_questions/{q_id}")
+async def get_coding_question(
+    q_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        u_id = uuid.UUID(q_id)
+        result = await db.execute(select(CodingQuestion).where(CodingQuestion.id == u_id))
+        q = result.scalar_one_or_none()
+        if not q:
+            raise HTTPException(404, "Coding question not found")
+        
+        tc_res = await db.execute(select(CodingTestCase).where(CodingTestCase.question_id == q.id))
+        test_cases = tc_res.scalars().all()
+        
+        return {
+            "id": str(q.id),
+            "title": q.title,
+            "difficulty": q.difficulty,
+            "description": q.description,
+            "constraints": q.constraints,
+            "starter_code": q.starter_code,
+            "test_cases": [
+                {"input": tc.input, "expected_output": tc.expected_output, "is_hidden": tc.is_hidden}
+                for tc in test_cases
+            ]
+        }
+    except ValueError:
+        raise HTTPException(400, "Invalid UUID format")
+
+@app.patch("/rest/v1/coding_questions/{q_id}")
+async def patch_coding_question(
+    q_id: str,
+    body: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        u_id = uuid.UUID(q_id)
+        result = await db.execute(select(CodingQuestion).where(CodingQuestion.id == u_id))
+        q = result.scalar_one_or_none()
+        if not q:
+            raise HTTPException(404, "Coding question not found")
+        
+        # Check ownership (simple check for now)
+        if q.created_by != current_user.id:
+            # Check if it belongs to an interview they own
+            if q.interview_id:
+                res = await db.execute(select(Interview).where(Interview.id == q.interview_id))
+                interview = res.scalar_one_or_none()
+                if not interview or interview.user_id != current_user.id:
+                    raise HTTPException(403, "Forbidden")
+        
+        for k, v in body.items():
+            if k == "selected":
+                q.selected = bool(v)
+            elif k == "title":
+                q.title = v
+            elif k == "difficulty":
+                q.difficulty = v.lower()
+            elif k == "description":
+                q.description = v
+            elif k == "constraints":
+                q.constraints = v
+            elif k == "starter_code":
+                q.starter_code = v
+                
+        await db.commit()
+        return {"status": "ok"}
+    except ValueError:
+        raise HTTPException(400, "Invalid UUID format")
+
+@app.get("/rest/v1/coding_questions/by-interview/{interview_id}")
+async def get_coding_questions_by_interview(
+    interview_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        i_id = uuid.UUID(interview_id)
+        result = await db.execute(
+            select(CodingQuestion).where(
+                and_(CodingQuestion.interview_id == i_id, CodingQuestion.selected == True)
+            )
+        )
+        qs = result.scalars().all()
+        out = []
+        for q in qs:
+            # Load test cases too
+            tc_res = await db.execute(select(CodingTestCase).where(CodingTestCase.question_id == q.id))
+            test_cases = tc_res.scalars().all()
+            out.append({
+                "id": str(q.id),
+                "title": q.title,
+                "difficulty": q.difficulty,
+                "description": q.description,
+                "constraints": q.constraints,
+                "starter_code": q.starter_code,
+                "test_cases": [
+                    {"input": tc.input, "expected_output": tc.expected_output, "is_hidden": tc.is_hidden}
+                    for tc in test_cases
+                ]
+            })
+        return out
+    except ValueError:
+        raise HTTPException(400, "Invalid UUID format")
+
+
+@app.post("/rest/v1/coding_questions", status_code=201)
+async def create_coding_question(
+    body: CodingQuestionCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    q = CodingQuestion(
+        title=body.title,
+        difficulty=body.difficulty,
+        description=body.description,
+        constraints=body.constraints,
+        starter_code=body.starter_code,
+        created_by=current_user.id
+    )
+    db.add(q)
+    await db.flush()
+
+    for tc in body.test_cases:
+        db.add(CodingTestCase(
+            question_id=q.id,
+            input=tc.input,
+            expected_output=tc.expected_output,
+            is_hidden=tc.is_hidden
+        ))
+    
+    await db.commit()
+    await db.refresh(q)
+    return {"id": str(q.id), "title": q.title}
+
+
+@app.post("/functions/v1/parse-coding-questions")
+async def parse_coding_questions(
+    file: UploadFile = File(...),
+    interview_id: Optional[str] = Form(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    # 1. Extract text
+    resp = await extract_text_endpoint(file, current_user)
+    text_content = resp["text"]
+
+    # 2. Use LLM to parse
+    prompt = f"""
+    Parse the following text into coding problems. 
+    For each problem, identify: title, difficulty (easy/medium/hard), description, constraints, examples, starter_code (placeholder for JS, Python, Java, CPP), and test_cases (at least 2).
+    
+    Text:
+    {text_content}
+    
+    Return valid JSON in this format:
+    {{
+       "questions": [
+          {{
+            "title": "...",
+            "difficulty": "...",
+            "description": "...",
+            "constraints": "...",
+            "starter_code": {{ "javascript": "...", "python": "...", "java": "...", "cpp": "..." }},
+            "test_cases": [ {{ "input": "...", "expected_output": "...", "is_hidden": false }} ]
+          }}
+       ]
+    }}
+    """
+    raw = await _chat([{"role": "user", "content": prompt}], temperature=0)
+    parsed = _extract_json(raw)
+    
+    if not parsed or "questions" not in parsed:
+        raise HTTPException(400, "Failed to parse questions from document.")
+
+    # Convert interview_id string to UUID object for SQLAlchemy
+    i_id_obj = None
+    if interview_id:
+        try:
+            i_id_obj = uuid.UUID(str(interview_id))
+        except Exception:
+            print(f"DEBUG: parse-coding-questions invalid interview_id: {interview_id}")
+            raise HTTPException(400, "Invalid interview_id UUID format")
+
+    saved_questions = []
+    for q_data in parsed.get("questions", []):
+        q_title = q_data.get("title")
+        q_desc = q_data.get("description")
+        
+        if not q_title or not q_desc:
+            print("DEBUG: skipping question with no title/desc")
+            continue
+
+        difficulty_val = q_data.get("difficulty", "medium").lower()
+        if difficulty_val not in ["easy", "medium", "hard"]:
+            difficulty_val = "medium"
+
+        print(f"DEBUG: parse-coding-questions saving: {q_title}")
+        q = CodingQuestion(
+            interview_id=i_id_obj,
+            title=q_title,
+            difficulty=difficulty_val,
+            description=q_desc,
+            constraints=q_data.get("constraints") or "",
+            starter_code=q_data.get("starter_code", {}),
+            created_by=current_user.id,
+            selected=True
+        )
+        db.add(q)
+        await db.flush()
+        
+        test_cases_data = q_data.get("test_cases")
+        if isinstance(test_cases_data, list):
+            for tc in test_cases_data:
+                input_val = tc.get("input")
+                expected_val = tc.get("expected_output")
+                if input_val is not None and expected_val is not None:
+                    db.add(CodingTestCase(
+                        question_id=q.id,
+                        input=str(input_val),
+                        expected_output=str(expected_val),
+                        is_hidden=tc.get("is_hidden", False)
+                    ))
+        
+        saved_questions.append(q)
+    
+    print(f"DEBUG: parse-coding-questions committing {len(saved_questions)} questions")
+    await db.commit()
+    
+    returned_questions = []
+    for q in saved_questions:
+        # Important: re-fetch or ensure object is not expired
+        try:
+            tc_res = await db.execute(select(CodingTestCase).where(CodingTestCase.question_id == q.id))
+            test_cases = tc_res.scalars().all()
+            
+            returned_questions.append({
+                "id": str(q.id),
+                "question_text": q.title,
+                "description": q.description,
+                "difficulty": q.difficulty,
+                "constraints": q.constraints or "",
+                "starter_code": q.starter_code or {},
+                "type": "coding",
+                "question_type": "coding",
+                "test_cases": [{"input": tc.input, "expected_output": tc.expected_output} for tc in test_cases],
+                "selected": True
+            })
+        except Exception as e:
+            print(f"DEBUG: parse-coding-questions error fetching test cases for {q.id}: {e}")
+            continue
+
+    return {"count": len(returned_questions), "questions": returned_questions}
+
+
+async def generate_coding_questions_from_jd_internal(jd_text: str, interview_id: str, db: AsyncSession, current_user: User):
+    prompt = f"""
+    Analyze the following text. It might be a Job Description OR it might be one or more specific coding problems.
+    
+    TASK:
+    1. If the text contains specific coding problems (e.g. description, input/output, constraints), EXTRACT them EXACTLY as they are. Do not rephrase.
+    2. If the text is a Job Description, GENERATE 2-3 relevant coding questions that would test the skills mentioned (e.g. React, Python, DSA).
+    
+    For each problem, provide: title, difficulty, description, constraints, starter_code (JSON with keys: python, javascript, java, cpp), and at least 2 test_cases.
+    
+    TEXT:
+    {jd_text}
+    
+    Return ONLY valid JSON:
+    {{
+       "questions": [
+          {{
+            "title": "...",
+            "difficulty": "easy" | "medium" | "hard",
+            "description": "...",
+            "constraints": "...",
+            "starter_code": {{ "javascript": "// Write your code here", "python": "# Write your code here", "java": "// Write your code here", "cpp": "// Write your code here" }},
+            "test_cases": [ {{ "input": "...", "expected_output": "...", "is_hidden": false }} ]
+          }}
+       ]
+    }}
+    """
+    raw = await _chat([{"role": "user", "content": prompt}], temperature=0.7)
+    parsed = _extract_json(raw)
+    
+    if not parsed or "questions" not in parsed:
+        return []
+
+    # Convert interview_id string to UUID object
+    try:
+        if isinstance(interview_id, str):
+            i_id_obj = uuid.UUID(interview_id)
+        else:
+            i_id_obj = interview_id
+    except Exception:
+        raise HTTPException(400, "Invalid interview_id UUID format in generation")
+
+    saved = []
+    for q_data in parsed.get("questions", []):
+        q_title = q_data.get("title")
+        q_desc = q_data.get("description")
+        if not q_title or not q_desc:
+            continue
+
+        difficulty_val = q_data.get("difficulty", "medium").lower()
+        if difficulty_val not in ["easy", "medium", "hard"]:
+            difficulty_val = "medium"
+
+        q = CodingQuestion(
+            interview_id=i_id_obj,
+            title=q_title,
+            difficulty=difficulty_val,
+            description=q_desc,
+            constraints=q_data.get("constraints") or "",
+            starter_code=q_data.get("starter_code", {}),
+            created_by=current_user.id,
+            selected=False
+        )
+        db.add(q)
+        await db.flush()
+        
+        test_cases_data = q_data.get("test_cases", [])
+        if isinstance(test_cases_data, list):
+            for tc in test_cases_data:
+                input_val = tc.get("input")
+                expected_val = tc.get("expected_output")
+                if input_val is not None and expected_val is not None:
+                    db.add(CodingTestCase(
+                        question_id=q.id,
+                        input=str(input_val),
+                        expected_output=str(expected_val),
+                        is_hidden=tc.get("is_hidden", False)
+                    ))
+        saved.append({
+            "id": str(q.id),
+            "question_text": q.title,
+            "description": q.description,
+            "difficulty": q.difficulty,
+            "constraints": q.constraints or "",
+            "starter_code": q.starter_code or {},
+            "type": "coding",
+            "question_type": "coding",
+            "test_cases": [{"input": tc.get("input"), "expected_output": tc.get("expected_output")} for tc in q_data.get("test_cases", [])],
+            "selected": True
+        })
+    return saved
+
+
+@app.post("/functions/v1/generate-coding-questions")
+async def generate_coding_questions_endpoint(
+    body: Dict[str, str], # {"jd_text": "...", "interview_id": "..."}
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    jd_text = body.get("jd_text", "")
+    interview_id = body.get("interview_id")
+    if not interview_id:
+        raise HTTPException(400, "interview_id required")
+    
+    saved = await generate_coding_questions_from_jd_internal(jd_text, interview_id, db, current_user)
+    await db.commit()
+    return {"questions": saved}
+    
+    return {"questions": saved}
+
+
+@app.post("/functions/v1/submit-coding-solution")
+async def submit_coding_solution(
+    body: CodingSubmissionCreate,
+    invite_token: str = Header(..., alias="x-invite-token"),
+    db: AsyncSession = Depends(get_db),
+):
+    # Verify interview
+    res = await db.execute(select(Interview).where(and_(Interview.id == body.interview_id, Interview.invite_token == invite_token)))
+    interview = res.scalar_one_or_none()
+    if not interview:
+        raise HTTPException(401, "Invalid token or interview")
+
+    # Fetch question and test cases
+    q_res = await db.execute(select(CodingQuestion).where(CodingQuestion.id == body.question_id))
+    question = q_res.scalar_one_or_none()
+    if not question:
+        raise HTTPException(404, "Question not found")
+    
+    tc_res = await db.execute(select(CodingTestCase).where(CodingTestCase.question_id == body.question_id))
+    test_cases = tc_res.scalars().all()
+
+    # Run tests using Piston (reusing existing logic or similar)
+    LANGUAGE_MAP = {
+        "javascript": {"language": "javascript", "version": "18.15.0"},
+        "typescript": {"language": "typescript", "version": "5.0.3"},
+        "python":     {"language": "python",     "version": "3.10.0"},
+        "java":       {"language": "java",        "version": "15.0.2"},
+        "cpp":        {"language": "cpp",         "version": "10.2.0"},
+    }
+    lang_config = LANGUAGE_MAP.get(body.language, LANGUAGE_MAP["javascript"])
+    EXT_MAP = {"python": "py", "java": "java", "typescript": "ts", "cpp": "cpp"}
+    ext = EXT_MAP.get(body.language, "js")
+
+    passed_count: int = 0
+    start_time = time.time()
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for tc in test_cases:
+            resp = await client.post(
+                f"{settings.PISTON_URL}/execute",
+                json={
+                    "language": lang_config["language"],
+                    "version":  lang_config["version"],
+                    "files": [{"name": f"main.{ext}", "content": body.code}],
+                    "stdin":       tc.input,
+                    "run_timeout": 5000,
+                },
+            )
+            data = resp.json()
+            output = (data.get("run", {}).get("output") or "").strip()
+            if output == tc.expected_output.strip():
+                passed_count = int(passed_count + 1)  # type: ignore
+    
+    execution_time = f"{int((time.time() - start_time) * 1000)}ms"
+    num_tests = int(len(test_cases))
+    score = int((float(passed_count) / float(num_tests) * 100.0)) if num_tests > 0 else 0
+
+    # Save submission
+    submission = CandidateSubmission(
+        interview_id=interview.id,
+        question_id=question.id,
+        code=body.code,
+        language=body.language
+    )
+    db.add(submission)
+    await db.flush()
+
+    # Save result
+    db.add(CodingResult(
+        submission_id=submission.id,
+        passed_cases=passed_count,
+        failed_cases=int(int(len(test_cases)) - passed_count),  # type: ignore
+        execution_time=execution_time,
+        score=score
+    ))
+
+    # Update interview scoring (can be more complex, but let's keep it simple for now)
+    interview.coding_score = score
+    
+    await db.commit()
+
+    return {
+        "status": "success",
+        "passed": passed_count,
+        "failed": int(int(num_tests) - passed_count),  # type: ignore
+        "execution_time": execution_time,
+        "score": score
+    }
+
+
+@app.get("/rest/v1/coding_results/{interview_id}")
+async def get_coding_results(
+    interview_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    # Verify ownership
+    r = await db.execute(select(Interview).where(and_(Interview.id == interview_id, Interview.user_id == current_user.id)))
+    if not r.scalar_one_or_none():
+        raise HTTPException(403, "Forbidden")
+
+    result = await db.execute(
+        select(CandidateSubmission)
+        .where(CandidateSubmission.interview_id == interview_id)
+        .order_by(CandidateSubmission.submitted_at.desc())
+    )
+    subs = result.scalars().all()
+    
+    out = []
+    for s in subs:
+        await db.refresh(s, ["result", "question"])
+        out.append({
+            "id": str(s.id),
+            "question_title": s.question.title,
+            "language": s.language,
+            "submitted_code": s.code,
+            "passed_test_cases": s.result.passed_cases if s.result else 0,
+            "total_test_cases": (s.result.passed_cases + s.result.failed_cases) if s.result else 0,
+            "execution_time": s.result.execution_time if s.result else "0ms",
+            "score": s.result.score if s.result else 0,
+            "ai_feedback": None, # Could be added later
+            "submitted_at": s.submitted_at.isoformat()
+        })
+    return out
