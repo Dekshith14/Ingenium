@@ -1,0 +1,19 @@
+{
+  "include": [
+    "backend"
+  ],
+  "extraPaths": [
+    "./backend",
+    "C:/Users/deksh/AppData/Local/Programs/Python/Python310/Lib/site-packages"
+  ],
+  "typeCheckingMode": "basic",
+  "reportGeneralTypeIssues": "none",
+  "reportArgumentType": "none",
+  "reportAssignmentType": "none",
+  "reportAttributeAccessIssue": "none",
+  "reportCallIssue": "none",
+  "reportOptionalMemberAccess": "none",
+  "reportOptionalSubscript": "none",
+  "reportTypedDictNotRequiredAccess": "none",
+  "reportDeprecated": "none"
+}

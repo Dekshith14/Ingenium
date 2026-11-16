@@ -1,132 +1,160 @@
-# Welcome to your Lovable project
+# IntelliHire — AI-Powered Technical Hiring Intelligence Platform
 
-## Project info
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![React](https://img.shields.io/badge/React-18+-61DAFB.svg?logo=react&logoColor=black)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
-
-## How can I edit this code?
-
-There are several ways of editing your application.
-
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
-```
-
-**Edit a file directly in GitHub**
-
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
-
-**Use GitHub Codespaces**
-
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
-
-## What technologies are used for this project?
-
-This project is built with:
-
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+An end-to-end, enterprise-ready technical hiring intelligence platform that automates live technical screening, evaluates code execution and algorithmic complexity in sandboxed environments, monitors real-time proctoring integrity, and generates evidence-based hiring dossiers for recruitment teams.
 
 ---
 
-## Backend (Python) setup
+## 📑 Core Documentation
 
-The repository includes a FastAPI backend located in the `backend/` folder. Follow these steps to get it running:
+- **[Detailed Evaluation Engine Architecture](docs/EVALUATION_SYSTEM.md)**: Deep dive into the 5-stage evaluation pipeline, anti-verbosity filters, Big-O complexity enforcement, and weighted rubric mathematics.
 
-1. **Create a virtual environment** (Python 3.10+ is recommended):
+---
+
+## 🌟 Key Capabilities
+
+- **Adaptive AI Technical Interviews**: Context-calibrated conversational interviews that dynamically follow up on candidates' architectural choices and real-time reasoning without script fatigue.
+- **Sandboxed Coding Assessments**: Live multi-language code execution across Python, JavaScript, TypeScript, Java, and C++ with automated test-suite verification.
+- **Algorithmic Complexity (Big-O) Enforcement**: Static AST and lexical analysis detecting nested loop depth and recursion, applying automated penalties to suboptimal brute-force solutions ($O(N^2)$ vs $O(N)$).
+- **Advanced Proctoring & Integrity Monitoring**: On-device MediaPipe vision tracking for webcam absence, multi-person detection, tab switching, and fullscreen lock enforcement.
+- **Evidence-Based Candidate Dossiers**: Objective scorecards with direct transcript citations, radar charts, and exportable executive summaries.
+- **Strict Weighted Scoring Rubric**: Multi-dimensional scoring formula respecting:
+  - Technical Knowledge: **35%**
+  - Coding Ability: **25%**
+  - Problem Solving: **15%**
+  - Communication: **10%**
+  - Behavioral Traits: **10%**
+  - Confidence: **5%**
+
+---
+
+## 🛠️ Architecture & Tech Stack
+
+```
+AI_Interview_platform/
+├── backend/                  # FastAPI Application
+│   ├── main.py               # REST API routers, WebSockets & endpoints
+│   ├── coding_evaluator.py   # Multi-language execution & Big-O AST analyzer
+│   ├── evaluation_service.py # 5-stage structured evaluation pipeline
+│   ├── llm_service.py        # LLM inference, rubric extraction & anti-verbosity
+│   ├── proctoring.py         # Integrity monitoring logic & strike logs
+│   ├── models.py             # SQLAlchemy async models & Pydantic schemas
+│   └── database.py           # Async PostgreSQL connection pool
+├── frontend/                 # Vite + React + TypeScript Application
+│   ├── src/
+│   │   ├── components/       # UI components & interactive landing simulators
+│   │   ├── hooks/            # Custom hooks (proctoring, auth, audio, webcam)
+│   │   ├── pages/            # Dashboard, Interview, Results & Candidate flows
+│   │   └── lib/api.ts        # Typed backend API client
+└── docs/                     # Engineering documentation
+    └── EVALUATION_SYSTEM.md  # In-depth scoring engine specification
+```
+
+### Backend
+- **Framework**: FastAPI (Python 3.10+)
+- **Database**: PostgreSQL with SQLAlchemy Async Engine (`asyncpg`)
+- **Language Models**: Groq / Gemini / OpenAI APIs with low-temperature structured JSON enforcement
+- **Analysis**: Python AST traversal & regex lexers for Big-O complexity analysis
+
+### Frontend
+- **Framework**: React 18 with TypeScript and Vite
+- **UI & Styling**: Tailwind CSS, Radix UI, Lucide Icons, Framer Motion
+- **Visualizations**: Recharts (RadialBar, BarChart, RadarChart)
+- **Computer Vision**: Google MediaPipe Face Mesh & Detection
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+- **Python**: 3.10 or higher
+- **Node.js**: 18.0 or higher
+- **PostgreSQL**: 14 or higher (or a cloud PostgreSQL instance)
+
+---
+
+### 1. Backend Setup
+
+1. **Navigate to the backend directory and set up a virtual environment**:
    ```bash
    cd backend
-   python -m venv .venv      # or `venv` if you prefer
-   # activate the venv (Windows example):
-   # .venv\Scripts\activate
+   python -m venv .venv
+
+   # Activate virtual environment
+   # Windows:
+   .venv\Scripts\activate
+   # macOS/Linux:
+   source .venv/bin/activate
    ```
-2. **Install dependencies**:
+
+2. **Install backend dependencies**:
    ```bash
    pip install -r requirements.txt
    ```
+
 3. **Configure environment variables**:
-   - Copy `backend/.env.example` to `backend/.env`.
-   - Fill in your own values, especially `GROQ_API_KEY` (you said you were using a Groq key) and any database credentials.
-   - `backend/.env` is gitignored by default, so secrets stay local.
-4. **Run the backend**:
+   Create a `.env` file in the `backend/` directory with the following variables:
+   ```env
+   DATABASE_URL=postgresql://user:password@localhost:5432/interview_db
+   SECRET_KEY=your_jwt_secret_key_here
+   GROQ_API_KEY=your_groq_api_key_here
+   GEMINI_API_KEY=your_gemini_api_key_here
+   ENVIRONMENT=development
+   ```
+
+4. **Launch the backend server**:
    ```bash
    uvicorn main:app --reload --host 0.0.0.0 --port 8000
    ```
-
-The API will be available at `http://localhost:8000` by default.
-
-> **Note:** the frontend expects the backend base URL in `VITE_API_BASE_URL`. You can either set that in a `.env` file at the project root (see below) or rely on the default `http://localhost:8000` if you run both servers locally.
+   The interactive Swagger documentation will be available at `http://localhost:8000/docs`.
 
 ---
 
-## Frontend (.env and API base)
+### 2. Frontend Setup
 
-The frontend is a Vite/React application. After cloning or deleting your old node_modules you can recreate the environment with:
+1. **Navigate to the frontend directory**:
+   ```bash
+   cd frontend
+   npm install
+   ```
+
+2. **Configure environment variables**:
+   Create a `.env` file in the `frontend/` directory:
+   ```env
+   VITE_API_BASE_URL=http://localhost:8000
+   ```
+
+3. **Start the local development server**:
+   ```bash
+   npm run dev
+   ```
+   The application will be accessible at `http://localhost:8080` (or `http://localhost:5173`).
+
+---
+
+## 🧪 Testing & Verification
+
+Run tests to verify the algorithmic complexity analyzer and scoring integrity:
 
 ```bash
-npm install
-npm run dev          # or `npm run build` / `npm run preview`
+# Test Big-O static complexity analyzer
+python -c "from backend.coding_evaluator import CodingEvaluator; print(CodingEvaluator.analyze_complexity('for i in range(n):\n  for j in range(n):\n    pass', 'python'))"
 ```
-A convenience PowerShell script is also provided in `scripts/setup.ps1` which will create the Python virtualenv, install backend requirements, and run `npm install` for you on Windows:
-
-```powershell
-cd <repo root>
-./scripts/setup.ps1
-```
-
-If you need to override the API URL, create a `.env` file in the project root with:
-
-```
-VITE_API_BASE_URL=http://localhost:8000
-```
-
-Vite automatically picks up variables prefixed with `VITE_`.
 
 ---
 
+## 🔒 Security & Privacy
 
+- **Data Protection**: Candidate recordings and session transcripts are stored securely with scoped access tokens.
+- **Anti-Cheat Verification**: Webcam frames are analyzed locally in the browser via WebAssembly (MediaPipe) to preserve candidate privacy, transmitting only cryptographically signed violation events to the backend.
 
-## How can I deploy this project?
+---
 
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
+## 📄 License
 
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.

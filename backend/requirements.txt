@@ -29,3 +29,7 @@ python-multipart
 
 # DB migrations (optional)
 alembic>=1.14.0
+
+# Free TTS — Microsoft Edge Neural Voices (no API key needed)
+# Provides: en-US-AriaNeural, en-US-GuyNeural, en-GB-SoniaNeural, etc.
+edge-tts>=6.1.9

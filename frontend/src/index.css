@@ -1,0 +1,350 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 222 47% 6%;
+    --foreground: 210 40% 96%;
+
+    --card: 222 44% 8%;
+    --card-foreground: 210 40% 96%;
+
+    --popover: 222 44% 8%;
+    --popover-foreground: 210 40% 96%;
+
+    --primary: 190 95% 50%;
+    --primary-foreground: 222 47% 6%;
+
+    --secondary: 222 30% 14%;
+    --secondary-foreground: 210 40% 90%;
+
+    --muted: 222 30% 12%;
+    --muted-foreground: 215 20% 55%;
+
+    --accent: 190 80% 40%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 210 40% 98%;
+
+    --success: 150 60% 45%;
+    --success-foreground: 210 40% 98%;
+
+    --warning: 38 92% 50%;
+    --warning-foreground: 222 47% 6%;
+
+    --border: 222 20% 16%;
+    --input: 222 20% 16%;
+    --ring: 190 95% 50%;
+
+    --radius: 0.75rem;
+
+    --sidebar-background: 222 44% 7%;
+    --sidebar-foreground: 210 20% 70%;
+    --sidebar-primary: 190 95% 50%;
+    --sidebar-primary-foreground: 222 47% 6%;
+    --sidebar-accent: 222 30% 12%;
+    --sidebar-accent-foreground: 210 40% 96%;
+    --sidebar-border: 222 20% 14%;
+    --sidebar-ring: 190 95% 50%;
+
+    --gradient-primary: linear-gradient(135deg, hsl(190, 95%, 50%), hsl(220, 90%, 60%));
+    --gradient-card: linear-gradient(145deg, hsl(222, 44%, 10%), hsl(222, 44%, 7%));
+    --gradient-glow: radial-gradient(ellipse at 50% 0%, hsl(190, 95%, 50%, 0.15), transparent 60%);
+    --shadow-glow: 0 0 40px -10px hsl(190, 95%, 50%, 0.3);
+    --shadow-card: 0 4px 24px -4px hsl(222, 47%, 3%, 0.5);
+  }
+
+  /* Light / White Theme Mode */
+  .light {
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    --primary: 190 95% 40%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 210 20% 96%;
+    --secondary-foreground: 222 47% 15%;
+
+    --muted: 210 20% 96%;
+    --muted-foreground: 215 16% 45%;
+
+    --accent: 190 85% 42%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+
+    --success: 150 70% 36%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 92% 50%;
+    --warning-foreground: 222 47% 11%;
+
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 190 95% 40%;
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 222 47% 20%;
+    --sidebar-primary: 190 95% 40%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 210 20% 96%;
+    --sidebar-accent-foreground: 222 47% 11%;
+    --sidebar-border: 214 32% 91%;
+    --sidebar-ring: 190 95% 40%;
+
+    --gradient-primary: linear-gradient(135deg, hsl(190, 95%, 40%), hsl(220, 90%, 50%));
+    --gradient-card: linear-gradient(145deg, #ffffff, #ffffff);
+    --gradient-glow: none;
+    --shadow-glow: none;
+    --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05);
+  }
+
+  /* In light mode, turn off flashy glowing box-shadows globally */
+  .light .glow-effect {
+    box-shadow: none !important;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+}
+
+@layer utilities {
+  .gradient-text {
+    @apply bg-clip-text text-transparent;
+    background-image: var(--gradient-primary);
+  }
+
+  .gradient-border {
+    position: relative;
+  }
+  .gradient-border::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--gradient-primary);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  .glow-effect {
+    box-shadow: var(--shadow-glow);
+  }
+
+  .card-elevated {
+    background: var(--gradient-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .bg-grid {
+    background-image: 
+      linear-gradient(hsl(222, 20%, 16%, 0.5) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(222, 20%, 16%, 0.5) 1px, transparent 1px);
+    background-size: 60px 60px;
+  }
+
+  /* In clean light mode, hide harsh blueprint grids for a pristine modern look */
+  .light .bg-grid {
+    background-image: none !important;
+  }
+
+  /* In light mode, hide fuzzy radial blur backgrounds */
+  .light [class*="blur-[100px]"],
+  .light [class*="blur-[160px]"] {
+    display: none !important;
+  }
+
+  /* In light mode, turn hardcoded dark backgrounds into crisp clean surfaces */
+  .light [class*="bg-[#11141f]"],
+  .light [class*="bg-[#101320]"],
+  .light [class*="bg-[#121524]"],
+  .light [class*="bg-[#141829]"],
+  .light [class*="bg-[#161a29]"],
+  .light [class*="bg-[#12141c]"] {
+    background-color: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    color: #0f172a !important;
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05) !important;
+  }
+
+  /* In light mode, remove dark backgrounds from candidate code viewers and results tabs */
+  .light [class*="bg-[#0a0f1d]"] {
+    background-color: #f8fafc !important;
+    color: #0f172a !important;
+    border-color: #e2e8f0 !important;
+  }
+  .light [class*="bg-[#0a0f1d]"] pre,
+  .light [class*="bg-[#0a0f1d]"] code {
+    color: #0f172a !important;
+  }
+
+  /* Unselected feature cards in light mode: crisp white with subtle border */
+  .light .feature-card-unselected {
+    background-color: #ffffff !important;
+    border-color: #e2e8f0 !important;
+  }
+  .light .feature-card-unselected:hover {
+    background-color: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  /* Bottom ecosystem cards in light mode */
+  .light .ecosystem-card {
+    background-color: #ffffff !important;
+    border-color: #e2e8f0 !important;
+  }
+  .light .ecosystem-card:hover {
+    background-color: #f8fafc !important;
+    border-color: #06b6d4 !important;
+  }
+
+  /* Dynamic Preview Terminal inside light mode */
+  .light [class*="bg-[#090b14]"],
+  .light [class*="bg-[#1a0f18]"] {
+    background-color: #0f172a !important; /* Keep simulated code/camera screens high-contrast dark like modern devtools */
+    color: #f8fafc !important;
+  }
+
+  /* Card elevated background in light mode */
+  .light .card-elevated {
+    background: #ffffff !important;
+    border-color: rgba(226, 232, 240, 0.9) !important;
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05) !important;
+  }
+
+  .animate-float {
+    animation: float 6s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
+
+  @keyframes pulse-glow {
+    0%, 100% { opacity: 0.4; }
+    50% { opacity: 1; }
+  }
+
+  .animate-pulse-glow {
+    animation: pulse-glow 3s ease-in-out infinite;
+  }
+
+  /* Clean number inputs: hide native spin buttons when custom stepper/labels used */
+  input[type="number"].no-spinner::-webkit-outer-spin-button,
+  input[type="number"].no-spinner::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+  }
+  input[type="number"].no-spinner {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  /* Make browser native calendar & clock picker icons visible and bright in dark mode */
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.8) brightness(1.2) hue-rotate(170deg);
+    cursor: pointer;
+    opacity: 0.85;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+
+  /* Utility to hide scrollbars while preserving horizontal swipe/scrolling */
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════ */
+/* PRINT STYLES FOR EXECUTIVE 1-PAGE CANDIDATE DOSSIER                */
+/* ══════════════════════════════════════════════════════════════════ */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm 10mm;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+
+  /* Hide absolutely everything that is not the executive dossier */
+  nav, header, footer, button, .navbar, .hide-on-print,
+  #interviews-interactive-container, .min-h-screen > .container > div:first-child {
+    display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Reset container spacing during print */
+  .min-h-screen {
+    min-height: 0 !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .container {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Force display of the executive dossier container */
+  #executive-dossier {
+    display: block !important;
+    visibility: visible !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+}

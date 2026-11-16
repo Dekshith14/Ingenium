@@ -1,0 +1,9 @@
+Adding assessment_id to coding_questions...
+Failed to add to coding_questions: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) <class 'asyncpg.exceptions.DuplicateColumnError'>: column "assessment_id" of relation "coding_questions" already exists
+[SQL: ALTER TABLE coding_questions ADD COLUMN assessment_id UUID REFERENCES assessments(id)]
+(Background on this error at: https://sqlalche.me/e/20/f405)
+
+Adding assessment_id to interview_questions...
+Failed to add to interview_questions: (sqlalchemy.dialects.postgresql.asyncpg.Error) <class 'asyncpg.exceptions.InFailedSQLTransactionError'>: current transaction is aborted, commands ignored until end of transaction block
+[SQL: ALTER TABLE interview_questions ADD COLUMN assessment_id UUID REFERENCES assessments(id)]
+(Background on this error at: https://sqlalche.me/e/20/dbapi)

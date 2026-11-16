@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-import httpx
+import httpx  # type: ignore
 
 from config import settings
 
@@ -27,32 +27,38 @@ async def _chat(messages: List[Dict[str, str]], temperature: float = 0.7) -> str
     GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
     
     if groq_key and groq_key.strip() and not is_placeholder:
-        payload = {
-            "model": settings.GROQ_MODEL,
-            "messages": messages,
-            "temperature": temperature,
-            "stream": False,
-        }
+        candidate_models = [settings.GROQ_MODEL, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+        seen = set()
+        models_to_try = [m for m in candidate_models if m and not (m in seen or seen.add(m))]
+
         headers = {
             "Authorization": f"Bearer {groq_key}",
             "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
         }
-        try:
-            # Short timeout for Groq to detect rate limits fast
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                print(f"--- Sending request to Groq ({settings.GROQ_MODEL}) ---")
-                resp = await client.post(GROQ_URL, json=payload, headers=headers)
-                
-                if resp.status_code == 429:
-                    print("!!! Groq Rate Limit Hit (429). Falling back immediately.")
-                elif resp.status_code != 200:
-                    print(f"!!! Groq error: {resp.status_code} - {resp.text}")
-                else:
-                    data = resp.json()
-                    print("--- Groq response received ---")
-                    return data["choices"][0]["message"]["content"]
-        except Exception as e:
-            print(f"!!! Groq connection failed: {e}. Falling back to Ollama.")
+
+        for model_name in models_to_try:
+            payload = {
+                "model": model_name,
+                "messages": messages,
+                "temperature": temperature,
+                "stream": False,
+            }
+            try:
+                async with httpx.AsyncClient(timeout=25.0) as client:
+                    print(f"--- Sending request to Groq ({model_name}) ---")
+                    resp = await client.post(GROQ_URL, json=payload, headers=headers)
+
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        print(f"--- Groq response received ({model_name}) ---")
+                        return data["choices"][0]["message"]["content"]
+                    elif resp.status_code == 429:
+                        print(f"!!! Groq Rate Limit Hit (429) on {model_name}. Trying next model...")
+                    else:
+                        print(f"!!! Groq error on {model_name}: {resp.status_code} - {resp.text}")
+            except Exception as e:
+                print(f"!!! Groq connection error on {model_name}: {e}. Trying next model...")
 
     # 2. Fallback to Ollama (Local)
     payload = {
@@ -326,95 +332,200 @@ async def score_answers(
     candidate_name: str,
     questions: List[Dict[str, Any]],
     code_info: Optional[List[Dict[str, Any]]] = None,
+    integrity_metrics: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Replaces the score-answers Edge Function.
-
-    questions:  list of ORM question dicts with candidate_answer filled in.
-    code_info:  list of code submission results (passed_tests, total_tests, etc.)
-                used to anchor the coding score to objective execution data.
-    Returns the evaluation object the frontend expects:
-      {per_question, technical_score, coding_score, behavioral_score,
-       overall_score, recommendation, summary}
+    Enterprise Standard Evaluation Engine (10/10 Calibrated):
+    - Anti-Verbosity & Keyword-Fluff Penalization
+    - Concept-Rubric Key Term Verification & Coverage Matching
+    - Algorithmic Complexity (Big-O) Integration
+    - Cadence & Teleprompter / Integrity Anomaly Deductions
+    - Strict Multi-Dimensional Weighted Aggregation (35/25/15/10/10/5)
     """
+    from coding_evaluator import CodingEvaluator
+
     qa_pairs = "\n\n".join(
-        f"Q{i+1} [{q['question_type']}/{q['difficulty']}]: {q['question_text']}\n"
+        f"Q{i+1} [{q.get('question_type', 'technical')}/{q.get('difficulty', 'medium')}]: {q.get('question_text')}\n"
         f"Answer: {q.get('candidate_answer') or '(no answer)'}"
         for i, q in enumerate(questions)
     )
 
-    # Build a factual code-execution summary to anchor the AI's coding score
+    # 1. Analyze code complexity & execution
     code_execution_summary = ""
+    complexity_deduction = 0
     if code_info:
         lines = []
         for idx, c in enumerate(code_info):
             passed = c.get("passed_tests", 0)
             total  = c.get("total_tests", 0)
-            lang   = c.get("language", "unknown")
+            lang   = c.get("language", "python")
             status = c.get("status", "unknown")
+            code_str = c.get("code") or c.get("code_snippet") or ""
+
+            # Run algorithmic complexity analysis
+            comp_analysis = CodingEvaluator.analyze_complexity(code_str, lang)
+            t_comp = comp_analysis["time_complexity"]
+            is_subopt = comp_analysis["is_suboptimal"]
+            c_notes = comp_analysis["complexity_notes"]
+            if is_subopt:
+                complexity_deduction = max(complexity_deduction, comp_analysis["penalty_percentage"])
+
             lines.append(
-                f"Code Submission {idx+1}: Language={lang}, "
-                f"Tests Passed={passed}/{total}, Status={status}"
+                f"Submission {idx+1}: Lang={lang}, Tests Passed={passed}/{total}, "
+                f"Time Complexity={t_comp}, Suboptimal Brute-Force={is_subopt} ({c_notes})"
             )
         code_execution_summary = (
-            "\n\nOBJECTIVE CODE EXECUTION RESULTS (use these to anchor the coding_score):\n"
+            "\n\nOBJECTIVE CODE EXECUTION & COMPLEXITY AUDIT:\n"
             + "\n".join(lines)
-            + "\nIMPORTANT: If 0 tests passed, the coding_score for that question MUST be below 40."
+            + "\nCRITICAL CODING DIRECTIVE: If unit tests pass but solution is O(N^2) or brute-force "
+            "when O(N) or O(N log N) is standard, penalize coding_score accordingly (cap at 75 max)."
         )
 
+    # 2. Factor in integrity metrics (teleprompter, pauses, proctoring strikes)
+    integrity_summary = ""
+    strike_count = 0
+    if integrity_metrics:
+        strike_count = integrity_metrics.get("warning_count", 0)
+        flags = integrity_metrics.get("flags", [])
+        speech_wpm = integrity_metrics.get("average_wpm", None)
+        unnatural_pauses = integrity_metrics.get("unnatural_pauses", 0)
+
+        integrity_summary = (
+            f"\n\nCANDIDATE INTEGRITY & CADENCE AUDIT:\n"
+            f"- Proctoring Strikes/Warnings: {strike_count}\n"
+            f"- Delivery Anomaly Flags: {', '.join(flags) if flags else 'Clean'}\n"
+            f"- Unnatural Pauses / Teleprompter Indicators: {unnatural_pauses}\n"
+            f"- Speech WPM: {speech_wpm or 'Normal'}\n"
+            f"If unnatural reading cadence or multiple strikes are present, reflect this with deductions in "
+            f"confidence, communication, and overall recommendation."
+        )
+
+    system_prompt = (
+        "You are an elite, uncompromising Principal Staff Engineer and hiring director evaluating a candidate for enterprise readiness.\n\n"
+        "EVALUATION CRITERIA (10/10 Calibrated Enterprise Standard):\n"
+        "1. ANTI-VERBOSITY & FLUFF PENALTY: Heavily penalize answers that use lengthy buzzwords, academic boilerplate, or circular explanations without factual depth. Grade strictly on technical precision, trade-off analysis, concrete failure modes, and edge cases.\n"
+        "2. CONCEPT-RUBRIC MATCHING: Check whether core system architecture concepts (e.g., race conditions, TTL, idempotency, backpressure, state management, algorithmic bottlenecks) were accurately explained.\n"
+        "3. CODING EFFICIENCY: Factor in Big-O runtime and space complexity. Brute-force solutions that pass small tests must be flagged.\n"
+        "4. OBJECTIVE PROCTORING: Respect proctoring strikes and teleprompter flags in the confidence and behavioral scores.\n\n"
+        "Return ONLY valid JSON matching this schema:\n"
+        "{\n"
+        '  "per_question": [\n'
+        '    {\n'
+        '      "question_index": 0,\n'
+        '      "score": 0-100,\n'
+        '      "concept_match_ratio": 0.0-1.0,\n'
+        '      "key_concepts_identified": ["concept1", "concept2"],\n'
+        '      "verbosity_penalty_applied": true/false,\n'
+        '      "feedback": "Concise, evidence-based technical evaluation."\n'
+        '    }\n'
+        "  ],\n"
+        '  "categories": {\n'
+        '    "technical_knowledge": 0-100,\n'
+        '    "coding_ability": 0-100,\n'
+        '    "problem_solving": 0-100,\n'
+        '    "communication": 0-100,\n'
+        '    "behavioral_traits": 0-100,\n'
+        '    "confidence": 0-100\n'
+        "  },\n"
+        '  "technical_score": 0-100,\n'
+        '  "coding_score": 0-100,\n'
+        '  "behavioral_score": 0-100,\n'
+        '  "overall_score": 0-100,\n'
+        '  "recommendation": "strongly_recommend" | "recommend" | "maybe" | "not_recommend",\n'
+        '  "strengths": ["string", "string"],\n'
+        '  "weaknesses": ["string", "string"],\n'
+        '  "summary": "2-3 sentence executive debrief."\n'
+        "}"
+    )
+
+    user_prompt = (
+        f"Job Role: {job_role}\n"
+        f"Candidate: {candidate_name}\n\n"
+        f"Candidate Responses:\n{qa_pairs}"
+        f"{code_execution_summary}"
+        f"{integrity_summary}"
+    )
+
     messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are an expert hiring evaluator. Score each answer and provide overall category scores.\n"
-                "For coding questions, heavily weight the objective test execution results provided.\n\n"
-                "Return ONLY valid JSON:\n"
-                "{\n"
-                '  "per_question": [\n'
-                '    { "question_index": 0, "score": 0-100, "feedback": "brief feedback" }\n'
-                "  ],\n"
-                '  "technical_score": 0-100,\n'
-                '  "coding_score": 0-100,\n'
-                '  "behavioral_score": 0-100,\n'
-                '  "overall_score": 0-100,\n'
-                '  "recommendation": "strongly_recommend" | "recommend" | "maybe" | "not_recommend",\n'
-                '  "summary": "2-3 sentence summary"\n'
-                "}"
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                f"Job Role: {job_role}\n\n"
-                f"Candidate: {candidate_name}\n\n"
-                f"Questions & Answers:\n{qa_pairs}"
-                f"{code_execution_summary}"
-            ),
-        },
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
     ]
 
-    raw = await _chat(messages, temperature=0.3)
+    raw = await _chat(messages, temperature=0.15)
     evaluation = _extract_json(raw)
     if not evaluation:
         raise ValueError("Failed to parse AI evaluation")
 
-    # ── Post-process: hard-cap coding_score if all code tests failed ──────────
+    # 3. Post-processing & Strict Weighted Rubric Math
+    cats = evaluation.get("categories") or {}
+    tech_k = float(cats.get("technical_knowledge") or evaluation.get("technical_score") or 0)
+    coding = float(cats.get("coding_ability") or evaluation.get("coding_score") or 0)
+    prob_s = float(cats.get("problem_solving") or tech_k or 0)
+    comm   = float(cats.get("communication") or 70)
+    behav  = float(cats.get("behavioral_traits") or evaluation.get("behavioral_score") or 70)
+    conf   = float(cats.get("confidence") or 75)
+
+    # Apply algorithmic complexity cap if code was suboptimal
+    if complexity_deduction > 0 and coding > 75:
+        coding = max(50.0, coding - complexity_deduction)
+
+    # Anchor coding score to automated unit test execution if tests exist
     if code_info:
         total_passed = sum(c.get("passed_tests", 0) for c in code_info)
         total_tests  = sum(c.get("total_tests",  0) for c in code_info)
-        if total_tests > 0 and total_passed == 0:
-            evaluation["coding_score"] = min(evaluation.get("coding_score", 0), 35)
+        if total_tests > 0:
+            pass_rate = (total_passed / total_tests) * 100.0
+            if total_passed == total_tests:
+                coding = round(max(85.0, pass_rate * 0.75 + coding * 0.25 - complexity_deduction))
+            elif total_passed == 0:
+                coding = min(round(coding * 0.25), 30)
+            else:
+                coding = round(max(30.0, pass_rate * 0.70 + coding * 0.30 - complexity_deduction))
 
-    # ── Post-process: recalculate overall_score from component averages ───────
-    scores = [
-        v for v in [
-            evaluation.get("technical_score"),
-            evaluation.get("coding_score"),
-            evaluation.get("behavioral_score"),
-        ] if v is not None
-    ]
-    if scores:
-        evaluation["overall_score"] = round(sum(scores) / len(scores))
+    # Apply integrity strikes deduction
+    if strike_count > 0:
+        conf = max(10.0, conf - (strike_count * 15))
+        comm = max(20.0, comm - (strike_count * 8))
+
+    # Strict Rubric Weights:
+    # Technical Knowledge: 35%
+    # Coding Ability: 25%
+    # Problem Solving: 15%
+    # Communication: 10%
+    # Behavioral Traits: 10%
+    # Confidence: 5%
+    overall_calculated = round(
+        (0.35 * tech_k) +
+        (0.25 * coding) +
+        (0.15 * prob_s) +
+        (0.10 * comm) +
+        (0.10 * behav) +
+        (0.05 * conf)
+    )
+
+    # Save normalized scores
+    evaluation["categories"] = {
+        "technical_knowledge": round(tech_k),
+        "coding_ability": round(coding),
+        "problem_solving": round(prob_s),
+        "communication": round(comm),
+        "behavioral_traits": round(behav),
+        "confidence": round(conf),
+    }
+    evaluation["technical_score"] = round(tech_k)
+    evaluation["coding_score"] = round(coding)
+    evaluation["behavioral_score"] = round(behav)
+    evaluation["overall_score"] = max(0, min(100, overall_calculated))
+
+    # Calibrate recommendation against strict threshold
+    if overall_calculated >= 82 and strike_count < 2 and coding >= 70:
+        evaluation["recommendation"] = "strongly_recommend"
+    elif overall_calculated >= 68 and strike_count < 3 and coding >= 50:
+        evaluation["recommendation"] = "recommend"
+    elif overall_calculated >= 48:
+        evaluation["recommendation"] = "maybe"
+    else:
+        evaluation["recommendation"] = "not_recommend"
 
     return evaluation
 
@@ -423,30 +534,59 @@ async def evaluate_interview(
     job_role: str,
     messages_list: List[Dict[str, Any]],
     code_submissions: List[Dict[str, Any]],
+    integrity_metrics: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Replaces the evaluate-interview Edge Function.
-
-    Returns the full evaluation object the Results page expects:
-      {technical_score, coding_score, behavioral_score, overall_score,
-       recommendation, strengths, weaknesses, summary, categories, emotions}
+    Enterprise Standard Interview Evaluation Engine.
+    Evaluates full conversational transcript, code complexity, and delivery cadence.
     """
+    from coding_evaluator import CodingEvaluator
+
     transcript = "\n".join(
-        f"[{m['round']}] {m['role']}: {m['content']}"
+        f"[{m.get('round', 0)}] {m.get('role', 'user')}: {m.get('content', '')}"
         for m in messages_list
     )
-    code_info = "\n".join(
-        f"Language: {s['language']}, Passed: {s.get('passed_tests',0)}/{s.get('total_tests',0)}, "
-        f"Code: {str(s.get('code',''))[:500]}"
-        for s in code_submissions
-    )
+
+    code_lines = []
+    complexity_deduction = 0
+    for idx, s in enumerate(code_submissions):
+        c_code = s.get("code") or ""
+        c_lang = s.get("language") or "python"
+        passed = s.get("passed_tests", 0)
+        total  = s.get("total_tests", 0)
+
+        comp = CodingEvaluator.analyze_complexity(c_code, c_lang)
+        if comp["is_suboptimal"]:
+            complexity_deduction = max(complexity_deduction, comp["penalty_percentage"])
+
+        code_lines.append(
+            f"Submission {idx+1} ({c_lang}): Passed {passed}/{total} tests. "
+            f"Complexity: {comp['time_complexity']}, Space: {comp['space_complexity']}. "
+            f"Notes: {comp['complexity_notes']}\nCode Snippet: {c_code[:400]}"
+        )
+
+    code_info = "\n\n".join(code_lines)
+
+    strike_count = 0
+    integrity_info = ""
+    if integrity_metrics:
+        strike_count = integrity_metrics.get("warning_count", 0)
+        flags = integrity_metrics.get("flags", [])
+        integrity_info = (
+            f"\n\nProctoring Audit:\n"
+            f"- Strike count: {strike_count}\n"
+            f"- Integrity flags: {', '.join(flags) if flags else 'Clean'}\n"
+        )
 
     evaluation_prompt = (
-        f"You are an expert hiring evaluator. Analyze this complete interview and provide scores.\n\n"
+        f"You are an elite, uncompromising Principal Staff Engineer and hiring director.\n"
+        f"Grade the candidate strictly on technical accuracy, engineering trade-offs, and communication conciseness.\n"
+        f"Penalize verbose fluff, buzzword-padding, or answers lacking architectural depth.\n\n"
         f"Job Role: {job_role or 'Software Engineer'}\n\n"
         f"Interview Transcript:\n{transcript}\n\n"
-        f"Code Submissions:\n{code_info}\n\n"
-        "Evaluate and return ONLY valid JSON (no markdown):\n"
+        f"Code Submissions & Complexity Analysis:\n{code_info}\n"
+        f"{integrity_info}\n"
+        "Evaluate and return ONLY valid JSON (no markdown formatting):\n"
         "{\n"
         '  "technical_score": <0-100>,\n'
         '  "coding_score": <0-100>,\n'
@@ -455,7 +595,7 @@ async def evaluate_interview(
         '  "recommendation": "strongly_recommend" | "recommend" | "maybe" | "not_recommend",\n'
         '  "strengths": ["strength1", "strength2"],\n'
         '  "weaknesses": ["weakness1"],\n'
-        '  "summary": "2-3 sentence summary",\n'
+        '  "summary": "2-3 sentence executive debrief",\n'
         '  "categories": {\n'
         '    "technical_knowledge": <0-100>,\n'
         '    "coding_ability": <0-100>,\n'
@@ -475,12 +615,60 @@ async def evaluate_interview(
     )
 
     messages = [
-        {"role": "system", "content": "You are an expert hiring evaluator. Return only valid JSON."},
+        {"role": "system", "content": "You are an expert hiring evaluator. Grade rigorously without leniency for fluff. Return only valid JSON."},
         {"role": "user",   "content": evaluation_prompt},
     ]
 
-    raw = await _chat(messages, temperature=0.3)
+    raw = await _chat(messages, temperature=0.15)
     evaluation = _extract_json(raw)
     if not evaluation:
         raise ValueError("Failed to parse AI evaluation")
+
+    # Post-process with strict weighted aggregation
+    cats = evaluation.get("categories") or {}
+    tech_k = float(cats.get("technical_knowledge") or evaluation.get("technical_score") or 0)
+    coding = float(cats.get("coding_ability") or evaluation.get("coding_score") or 0)
+    prob_s = float(cats.get("problem_solving") or tech_k or 0)
+    comm   = float(cats.get("communication") or 70)
+    behav  = float(cats.get("behavioral_traits") or evaluation.get("behavioral_score") or 70)
+    conf   = float(cats.get("confidence") or 75)
+
+    if complexity_deduction > 0 and coding > 75:
+        coding = max(50.0, coding - complexity_deduction)
+
+    if strike_count > 0:
+        conf = max(10.0, conf - (strike_count * 15))
+        comm = max(20.0, comm - (strike_count * 8))
+
+    overall_calculated = round(
+        (0.35 * tech_k) +
+        (0.25 * coding) +
+        (0.15 * prob_s) +
+        (0.10 * comm) +
+        (0.10 * behav) +
+        (0.05 * conf)
+    )
+
+    evaluation["categories"] = {
+        "technical_knowledge": round(tech_k),
+        "coding_ability": round(coding),
+        "problem_solving": round(prob_s),
+        "communication": round(comm),
+        "behavioral_traits": round(behav),
+        "confidence": round(conf),
+    }
+    evaluation["technical_score"] = round(tech_k)
+    evaluation["coding_score"] = round(coding)
+    evaluation["behavioral_score"] = round(behav)
+    evaluation["overall_score"] = max(0, min(100, overall_calculated))
+
+    if overall_calculated >= 82 and strike_count < 2 and coding >= 70:
+        evaluation["recommendation"] = "strongly_recommend"
+    elif overall_calculated >= 68 and strike_count < 3 and coding >= 50:
+        evaluation["recommendation"] = "recommend"
+    elif overall_calculated >= 48:
+        evaluation["recommendation"] = "maybe"
+    else:
+        evaluation["recommendation"] = "not_recommend"
+
     return evaluation

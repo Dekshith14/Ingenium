@@ -3,12 +3,12 @@ models.py - SQLAlchemy ORM + Pydantic schemas for IntelliHire backend.
 Tables mirror the Supabase schema 1:1.
 """
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 import uuid
 
 from sqlalchemy import (  # type: ignore
     Boolean, CheckConstraint, Column, ForeignKey, Index, Integer,
-    String, Text, DateTime, func
+    String, Text, DateTime, func, Float
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID  # type: ignore
 from sqlalchemy.orm import DeclarativeBase, relationship  # type: ignore
@@ -78,6 +78,11 @@ class Interview(Base):
     structured_memory    = Column(JSONB, default={})     # Stores skill_scores, weak_areas, current_focus, etc.
     video_url            = Column(Text, nullable=True)  # Placeholder for recording features
     recording_status     = Column(String, nullable=True) # Placeholder for recording features
+    # Columns present in DB as NOT NULL (schema drift); must be mapped so inserts succeed
+    compliance_accepted  = Column(Boolean, nullable=False, default=False)
+    save_video_recording = Column(Boolean, nullable=False, default=False)
+    show_candidate_video = Column(Boolean, nullable=False, default=False)
+    duration_minutes     = Column(Integer, nullable=False, default=60)
     created_at           = Column(DateTime(timezone=True), server_default=func.now())
     updated_at           = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -86,6 +91,8 @@ class Interview(Base):
     questions  = relationship("InterviewQuestion",  back_populates="interview", cascade="all, delete-orphan")
     code_subs  = relationship("CodeSubmission",     back_populates="interview", cascade="all, delete-orphan")
     coding_submissions = relationship("CandidateSubmission", back_populates="interview", cascade="all, delete-orphan")
+    proctoring_config   = relationship("ProctoringConfiguration", back_populates="interview", uselist=False, cascade="all, delete-orphan")
+    proctoring_sessions = relationship("ProctoringSession", back_populates="interview", cascade="all, delete-orphan")
 
     __table_args__ = (
         CheckConstraint(
@@ -143,6 +150,7 @@ class CodeSubmission(Base):
 
     id                = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     interview_id      = Column(UUID(as_uuid=True), ForeignKey("interviews.id", ondelete="CASCADE"), nullable=False)
+    question_id       = Column(UUID(as_uuid=True), ForeignKey("coding_questions.id", ondelete="SET NULL"), nullable=True)
     language          = Column(String, nullable=False, default="javascript")
     code              = Column(Text, nullable=False)
     output            = Column(Text)
@@ -176,6 +184,7 @@ class CodingQuestion(Base):
     starter_code = Column(JSONB, nullable=False, default={})
     created_by   = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
     selected     = Column(Boolean, nullable=False, default=False)
+    order_index  = Column(Integer, nullable=False, default=0)  # present in live DB as NOT NULL
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
 
     test_cases  = relationship("CodingTestCase", back_populates="question", cascade="all, delete-orphan")
@@ -243,6 +252,8 @@ class InterviewQuestion(Base):
     ideal_answer     = Column(Text)           # Gold-standard answer for comparison
     rubric           = Column(JSONB)           # Scoring rubric JSON
     order_index      = Column(Integer, nullable=False, default=0)
+    source           = Column(String, nullable=False, default="jd")  # live DB NOT NULL
+    original_text    = Column(Text, nullable=True)
     created_at       = Column(DateTime(timezone=True), server_default=func.now())
 
     interview = relationship("Interview", back_populates="questions")
@@ -265,6 +276,106 @@ class InterviewQuestion(Base):
 
 
 # ─────────────────────────────────────────────
+# Proctoring ORM Models
+# ─────────────────────────────────────────────
+
+class ProctoringConfiguration(Base):
+    """Per-interview proctoring configuration set by the recruiter."""
+    __tablename__ = "proctoring_configurations"
+
+    id                             = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    interview_id                   = Column(UUID(as_uuid=True), ForeignKey("interviews.id", ondelete="CASCADE"), nullable=False, unique=True)
+    enabled                        = Column(Boolean, nullable=False, default=False)
+    max_warnings                   = Column(Integer, nullable=False, default=3)
+    auto_terminate                 = Column(Boolean, nullable=False, default=True)
+    # Individual rule toggles
+    face_detection_enabled         = Column(Boolean, nullable=False, default=True)
+    multiple_face_detection_enabled = Column(Boolean, nullable=False, default=True)
+    absence_detection_enabled      = Column(Boolean, nullable=False, default=True)
+    tab_switch_detection_enabled   = Column(Boolean, nullable=False, default=True)
+    window_focus_detection_enabled = Column(Boolean, nullable=False, default=True)
+    fullscreen_detection_enabled   = Column(Boolean, nullable=False, default=True)
+    camera_disconnect_detection_enabled = Column(Boolean, nullable=False, default=True)
+    # Rule metadata stored as JSONB (severity, cooldown, grace periods per rule)
+    rules_config                   = Column(JSONB, default={})
+    created_at                     = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at                     = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    interview = relationship("Interview", back_populates="proctoring_config")
+    __table_args__ = (
+        Index("idx_proctoring_config_interview_id", "interview_id"),
+    )
+
+
+class ProctoringSession(Base):
+    """Per-candidate proctoring session for a specific interview attempt."""
+    __tablename__ = "proctoring_sessions"
+
+    id                  = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    interview_id        = Column(UUID(as_uuid=True), ForeignKey("interviews.id", ondelete="CASCADE"), nullable=False)
+    candidate_name      = Column(Text, nullable=True)
+    status              = Column(String, nullable=False, default="active")
+    # active | terminated_violation | completed
+    warning_count       = Column(Integer, nullable=False, default=0)
+    max_warnings        = Column(Integer, nullable=False, default=3)
+    termination_reason  = Column(Text, nullable=True)
+    started_at          = Column(DateTime(timezone=True), server_default=func.now())
+    ended_at            = Column(DateTime(timezone=True), nullable=True)
+    last_event_hash     = Column(Text, nullable=True)  # SHA256 of last event for dedup
+    config_snapshot     = Column(JSONB, default={})    # snapshot of ProctoringConfiguration at session start
+    metadata_           = Column("session_metadata", JSONB, default={})
+    created_at          = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at          = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    interview = relationship("Interview", back_populates="proctoring_sessions")
+    events    = relationship("ProctoringEvent", back_populates="session", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active','terminated_violation','completed','expired')",
+            name="proctoring_session_status_check"
+        ),
+        Index("idx_proctoring_sessions_interview_id", "interview_id"),
+    )
+
+
+class ProctoringEvent(Base):
+    """Individual proctoring violation event."""
+    __tablename__ = "proctoring_events"
+
+    id                  = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id          = Column(UUID(as_uuid=True), ForeignKey("proctoring_sessions.id", ondelete="CASCADE"), nullable=False)
+    event_type          = Column(String, nullable=False)
+    # TAB_SWITCH | FACE_ABSENT | MULTIPLE_FACES | FULLSCREEN_EXIT |
+    # CAMERA_DISCONNECT | WINDOW_BLUR | CAMERA_PERMISSION_REVOKED | INTERVIEW_START | INTERVIEW_COMPLETE
+    severity            = Column(String, nullable=False, default="MEDIUM")
+    # LOW | MEDIUM | HIGH | CRITICAL
+    description         = Column(Text, nullable=True)
+    warning_number      = Column(Integer, nullable=True)   # warning number at time of event
+    warning_contributed = Column(Boolean, nullable=False, default=False)  # True if this event incremented warning count
+    event_hash          = Column(Text, nullable=True)       # dedup hash
+    event_metadata      = Column("metadata", JSONB, default={})
+    review_status       = Column(String, nullable=False, default="RECORDED")
+    # RECORDED | REVIEWED | DISMISSED | CONFIRMED
+    created_at          = Column(DateTime(timezone=True), server_default=func.now())
+
+    session = relationship("ProctoringSession", back_populates="events")
+
+    __table_args__ = (
+        CheckConstraint(
+            "severity IN ('LOW','MEDIUM','HIGH','CRITICAL')",
+            name="proctoring_event_severity_check"
+        ),
+        CheckConstraint(
+            "review_status IN ('RECORDED','REVIEWED','DISMISSED','CONFIRMED')",
+            name="proctoring_event_review_status_check"
+        ),
+        Index("idx_proctoring_events_session_id", "session_id"),
+        Index("idx_proctoring_events_created_at", "created_at"),
+    )
+
+
+# ─────────────────────────────────────────────
 # Pydantic Schemas (Request / Response)
 # ─────────────────────────────────────────────
 
@@ -277,6 +388,11 @@ class UserRegister(BaseModel):
 class UserLogin(BaseModel):
     email:    EmailStr
     password: str
+
+
+class ResetPasswordRequest(BaseModel):
+    email:        EmailStr
+    new_password: str = Field(min_length=6)
 
 
 class TokenResponse(BaseModel):
@@ -388,7 +504,7 @@ class CodeExecuteRequest(BaseModel):
     interview_id: str
     code:         str
     language:     str = "javascript"
-    test_cases:   Optional[List[Dict[str, str]]] = None
+    test_cases:   Optional[List[Dict[str, Any]]] = None
 
 
 class CodeExecuteResponse(BaseModel):
@@ -411,6 +527,7 @@ class AIInterviewRequest(BaseModel):
 class GenerateQuestionsRequest(BaseModel):
     interview_id: str
     jd_text:      str
+    mode:         Optional[str] = "jd_only"  # "hybrid", "jd_only", "coding_only"
 
 
 class ScoreAnswersRequest(BaseModel):
@@ -442,8 +559,9 @@ class CodingQuestionCreate(BaseModel):
     difficulty:   str
     description:  str
     constraints:  Optional[str] = None
-    starter_code: Dict[str, str]
-    test_cases:   List[CodingTestCaseCreate]
+    starter_code: Optional[Dict[str, str]] = None
+    test_cases:   Optional[List[CodingTestCaseCreate]] = None
+    interview_id: Optional[str] = None
 
 
 class CodingQuestionOut(BaseModel):
@@ -484,3 +602,167 @@ class CodingSubmissionOut(BaseModel):
     result:       Optional[CodingResultOut] = None
 
     model_config = {"from_attributes": True}
+
+
+# ─────────────────────────────────────────────
+# Proctoring Pydantic Schemas
+# ─────────────────────────────────────────────
+
+class RuleConfig(BaseModel):
+    enabled:          bool   = True
+    severity:         str    = "MEDIUM"
+    cooldown_seconds: int    = 30
+    grace_seconds:    int    = 5
+    warning_weight:   int    = 1
+
+
+class ProctoringConfigCreate(BaseModel):
+    interview_id:                        str
+    enabled:                             bool           = False
+    max_warnings:                        int            = Field(default=3, ge=1, le=50)
+    auto_terminate:                      bool           = True
+    face_detection_enabled:              bool           = True
+    multiple_face_detection_enabled:     bool           = True
+    absence_detection_enabled:           bool           = True
+    tab_switch_detection_enabled:        bool           = True
+    window_focus_detection_enabled:      bool           = True
+    fullscreen_detection_enabled:        bool           = True
+    camera_disconnect_detection_enabled: bool           = True
+    rules_config:                        Optional[Dict[str, Any]] = None
+
+
+class ProctoringConfigUpdate(BaseModel):
+    enabled:                             Optional[bool] = None
+    max_warnings:                        Optional[int]  = Field(default=None, ge=1, le=50)
+    auto_terminate:                      Optional[bool] = None
+    face_detection_enabled:              Optional[bool] = None
+    multiple_face_detection_enabled:     Optional[bool] = None
+    absence_detection_enabled:           Optional[bool] = None
+    tab_switch_detection_enabled:        Optional[bool] = None
+    window_focus_detection_enabled:      Optional[bool] = None
+    fullscreen_detection_enabled:        Optional[bool] = None
+    camera_disconnect_detection_enabled: Optional[bool] = None
+    rules_config:                        Optional[Dict[str, Any]] = None
+
+
+class ProctoringConfigOut(BaseModel):
+    id:                                  Union[str, uuid.UUID]
+    interview_id:                        Union[str, uuid.UUID]
+    enabled:                             bool
+    max_warnings:                        int
+    auto_terminate:                      bool
+    face_detection_enabled:              bool
+    multiple_face_detection_enabled:     bool
+    absence_detection_enabled:           bool
+    tab_switch_detection_enabled:        bool
+    window_focus_detection_enabled:      bool
+    fullscreen_detection_enabled:        bool
+    camera_disconnect_detection_enabled: bool
+    rules_config:                        Optional[Dict[str, Any]] = None
+    created_at:                          Optional[Union[str, datetime]] = None
+    updated_at:                          Optional[Union[str, datetime]] = None
+
+    model_config = {"from_attributes": True}
+
+
+class ProctoringSessionStart(BaseModel):
+    interview_id:   str
+    candidate_name: Optional[str] = None
+
+
+class ProctoringSessionOut(BaseModel):
+    id:                 Union[str, uuid.UUID]
+    interview_id:       Union[str, uuid.UUID]
+    candidate_name:     Optional[str] = None
+    status:             str
+    warning_count:      int
+    max_warnings:       int
+    termination_reason: Optional[str] = None
+    started_at:         Optional[Union[str, datetime]] = None
+    ended_at:           Optional[Union[str, datetime]] = None
+
+    model_config = {"from_attributes": True}
+
+
+class ProctoringEventCreate(BaseModel):
+    session_id:  str
+    event_type:  str
+    severity:    str               = "MEDIUM"
+    description: Optional[str]    = None
+    metadata:    Optional[Dict[str, Any]] = None
+    event_hash:  Optional[str]    = None
+
+
+class ProctoringEventOut(BaseModel):
+    id:             Union[str, uuid.UUID]
+    session_id:     Union[str, uuid.UUID]
+    event_type:     str
+    severity:       str
+    description:    Optional[str] = None
+    warning_number: Optional[int] = None
+    metadata:       Optional[Dict[str, Any]] = None
+    review_status:  str = "RECORDED"
+    created_at:     Optional[Union[str, datetime]] = None
+
+    model_config = {"from_attributes": True}
+
+    @classmethod
+    def model_validate(cls, obj, *args, **kwargs):
+        # Map ORM attr event_metadata -> metadata field for Pydantic
+        if hasattr(obj, "event_metadata") and not isinstance(obj, dict):
+            from pydantic import BaseModel as _BM
+            data = {
+                "id": obj.id,
+                "session_id": obj.session_id,
+                "event_type": obj.event_type,
+                "severity": obj.severity,
+                "description": obj.description,
+                "warning_number": obj.warning_number,
+                "metadata": obj.event_metadata,
+                "review_status": obj.review_status,
+                "created_at": obj.created_at,
+            }
+            return super().model_validate(data, *args, **kwargs)
+        return super().model_validate(obj, *args, **kwargs)
+
+
+class ProctoringWarningResponse(BaseModel):
+    warning_count:      int
+    max_warnings:       int
+    is_terminated:      bool
+    termination_reason: Optional[str] = None
+    event_recorded:     bool
+    duplicate:          bool
+    warning_issued:     bool = False
+    warning_number:     Optional[int] = None
+
+
+class ATSCandidateStageWebhookRequest(BaseModel):
+    provider:           Optional[str] = "custom"  # greenhouse, lever, ashby, custom
+    candidate_id:       Optional[str] = None
+    candidate_name:     str
+    candidate_email:    str
+    job_role:           Optional[str] = "Software Engineer"
+    stage:              str = "technical_screen"
+    jd_text:            Optional[str] = None
+    callback_url:       Optional[str] = None  # outbound URL to post scores & dossier when completed
+    custom_secret:      Optional[str] = None
+    max_follow_ups:     Optional[int] = 1
+
+
+class ATSOutboundPayload(BaseModel):
+    event:              str = "interview.completed"
+    interview_id:       str
+    candidate_name:     str
+    candidate_email:    Optional[str] = None
+    job_role:           str
+    overall_score:      int
+    technical_score:    Optional[int] = None
+    coding_score:       Optional[int] = None
+    behavioral_score:   Optional[int] = None
+    recommendation:     str
+    summary:            str
+    categories:         Dict[str, int] = {}
+    dossier_url:        str
+    completed_at:       str
+

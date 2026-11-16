@@ -13,6 +13,8 @@ pip install -r requirements.txt
 Pop-Location
 
 Write-Host "Installing frontend dependencies..."
+Push-Location frontend
 npm install
+Pop-Location
 
 Write-Host "Bootstrap complete."

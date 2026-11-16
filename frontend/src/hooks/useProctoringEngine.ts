@@ -1,0 +1,477 @@
+/**
+ * useProctoringEngine.ts
+ *
+ * Custom React hook that runs the entire client-side proctoring engine:
+ *   • Camera / MediaStream management
+ *   • @mediapipe/tasks-vision face detection (runs every 2 s on a video frame)
+ *   • Document Visibility API (tab-switch detection)
+ *   • Window blur / focus (browser-focus detection)
+ *   • Fullscreen change (fullscreen-exit detection)
+ *   • MediaStreamTrack "ended" event (camera-disconnect detection)
+ *   • Per-event cooldowns (prevents spam)
+ *   • Server-authoritative warning counts via recordProctoringEvent()
+ *
+ * Usage:
+ *   const engine = useProctoringEngine({ sessionId, inviteToken, config, enabled });
+ *   <video ref={engine.videoRef} ... />
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { recordProctoringEvent } from "@/lib/api";
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+export interface ProctoringRuleConfig {
+  face_detection_enabled?: boolean;
+  multiple_face_detection_enabled?: boolean;
+  absence_detection_enabled?: boolean;
+  tab_switch_detection_enabled?: boolean;
+  window_focus_detection_enabled?: boolean;
+  fullscreen_detection_enabled?: boolean;
+  camera_disconnect_detection_enabled?: boolean;
+}
+
+export interface ProctoringEngineOptions {
+  sessionId: string | null;
+  inviteToken: string | null;
+  config: ProctoringRuleConfig | null;
+  maxWarnings: number;
+  enabled: boolean;
+  onWarning?: (warning: WarningEvent) => void;
+  onTerminated?: (reason: string) => void;
+}
+
+export interface WarningEvent {
+  eventType: string;
+  severity: string;
+  description: string;
+  warningNumber: number;
+  maxWarnings: number;
+  timestamp: string;
+}
+
+export interface ProctoringEngineState {
+  cameraReady: boolean;
+  cameraError: string | null;
+  faceCount: number;
+  warningCount: number;
+  isTerminated: boolean;
+  terminationReason: string | null;
+  videoRef: React.RefObject<HTMLVideoElement>;
+  startProctoring: () => Promise<void>;
+  stopProctoring: () => void;
+  getRecordedVideoBlob: () => Promise<Blob | null>;
+}
+
+// ─── Constants ───────────────────────────────────────────────────────────────
+
+const FACE_DETECTION_INTERVAL_MS = 1000;
+const ABSENCE_GRACE_PERIOD_MS = 2500;   // face must be absent for 2.5s before warning
+const MULTI_FACE_GRACE_PERIOD_MS = 2000;
+
+// Per-event client-side cooldown (ms) — prevents rapid duplicate events before server responds
+const CLIENT_COOLDOWNS: Record<string, number> = {
+  TAB_SWITCH: 8000,
+  FACE_ABSENT: 12000,
+  MULTIPLE_FACES: 10000,
+  FULLSCREEN_EXIT: 10000,
+  CAMERA_DISCONNECT: 8000,
+  WINDOW_BLUR: 10000,
+  CAMERA_PERMISSION_REVOKED: 5000,
+};
+
+function computeEventHash(sessionId: string, eventType: string): string {
+  const bucket = Math.floor(Date.now() / 5000);
+  const raw = `${sessionId}:${eventType}:${bucket}`;
+  // Simple djb2 hash — no crypto needed client-side since server also deduplicates
+  let h = 5381;
+  for (let i = 0; i < raw.length; i++) h = (h * 33) ^ raw.charCodeAt(i);
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+// ─── Hook ────────────────────────────────────────────────────────────────────
+
+export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEngineState {
+  const {
+    sessionId,
+    inviteToken,
+    config,
+    maxWarnings,
+    enabled,
+    onWarning,
+    onTerminated,
+  } = opts;
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const faceDetectorRef = useRef<any>(null);
+  const faceIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cooldownMapRef = useRef<Record<string, number>>({});
+  const absenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const multiFaceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeRef = useRef(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+
+  // Keep latest props in refs to avoid stale closures in listeners/intervals
+  const sessionIdRef = useRef<string | null>(sessionId);
+  sessionIdRef.current = sessionId;
+  const inviteTokenRef = useRef<string | null>(inviteToken);
+  inviteTokenRef.current = inviteToken;
+  const configRef = useRef<ProctoringRuleConfig | null>(config);
+  configRef.current = config;
+  const onWarningRef = useRef(onWarning);
+  onWarningRef.current = onWarning;
+  const onTerminatedRef = useRef(onTerminated);
+  onTerminatedRef.current = onTerminated;
+
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [faceCount, setFaceCount] = useState(0);
+  const [warningCount, setWarningCount] = useState(0);
+  const [isTerminated, setIsTerminated] = useState(false);
+  const [terminationReason, setTerminationReason] = useState<string | null>(null);
+
+  // ── Event reporter ─────────────────────────────────────────────────────────
+
+  const reportEvent = useCallback(
+    async (
+      eventType: string,
+      severity: string,
+      description: string
+    ): Promise<void> => {
+      const currentSessionId = sessionIdRef.current;
+      const currentInviteToken = inviteTokenRef.current;
+      if (!currentSessionId || !currentInviteToken || !activeRef.current) return;
+
+      // Client-side cooldown check
+      const cooldown = CLIENT_COOLDOWNS[eventType] ?? 0;
+      const lastFired = cooldownMapRef.current[eventType] ?? 0;
+      if (Date.now() - lastFired < cooldown) return;
+      cooldownMapRef.current[eventType] = Date.now();
+
+      const eventHash = computeEventHash(currentSessionId, eventType);
+
+      try {
+        const response = await recordProctoringEvent(
+          currentSessionId,
+          { event_type: eventType, severity, description, event_hash: eventHash },
+          currentInviteToken
+        );
+
+        if (response.duplicate) return;
+
+        if (response.warning_issued) {
+          const warnEvt: WarningEvent = {
+            eventType,
+            severity,
+            description,
+            warningNumber: response.warning_number ?? response.warning_count,
+            maxWarnings: response.max_warnings,
+            timestamp: new Date().toISOString(),
+          };
+          setWarningCount(response.warning_count);
+          onWarningRef.current?.(warnEvt);
+        }
+
+        if (response.is_terminated) {
+          setIsTerminated(true);
+          const reason = response.termination_reason ?? "Interview terminated by proctoring system";
+          setTerminationReason(reason);
+          onTerminatedRef.current?.(reason);
+          stopProctoring();
+        }
+      } catch (err) {
+        console.warn("[Proctoring] Failed to record event:", eventType, err);
+      }
+    },
+    []
+  );
+
+  // ── Face detection ─────────────────────────────────────────────────────────
+
+  const initFaceDetector = useCallback(async () => {
+    try {
+      const { FaceDetector, FilesetResolver } = await import(
+        // @ts-ignore — @mediapipe/tasks-vision types are auto-resolved
+        "@mediapipe/tasks-vision"
+      );
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
+      );
+      const detector = await FaceDetector.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+          delegate: "GPU",
+        },
+        runningMode: "VIDEO",
+        minDetectionConfidence: 0.5,
+      });
+      faceDetectorRef.current = detector;
+    } catch (err) {
+      console.warn("[Proctoring] Face detector init failed:", err);
+    }
+  }, []);
+
+  const runFaceDetection = useCallback(() => {
+    const video = videoRef.current;
+    const detector = faceDetectorRef.current;
+    if (!video || !detector || video.readyState < 2) return;
+
+    try {
+      const result = detector.detectForVideo(video, performance.now());
+      const count: number = result?.detections?.length ?? 0;
+      setFaceCount(count);
+
+      const currentConfig = configRef.current;
+      const absenceEnabled = currentConfig?.absence_detection_enabled !== false;
+      const multiFaceEnabled = currentConfig?.multiple_face_detection_enabled !== false;
+
+      // ── No face detected ──────────────────────────────────────────────────
+      if (count === 0) {
+        if (absenceEnabled && !absenceTimerRef.current) {
+          absenceTimerRef.current = setTimeout(() => {
+            reportEvent("FACE_ABSENT", "HIGH", "No face detected in camera view for an extended period");
+            absenceTimerRef.current = null;
+          }, ABSENCE_GRACE_PERIOD_MS);
+        }
+        // Cancel multi-face timer
+        if (multiFaceTimerRef.current) {
+          clearTimeout(multiFaceTimerRef.current);
+          multiFaceTimerRef.current = null;
+        }
+      } else {
+        // Face present — cancel absence timer
+        if (absenceTimerRef.current) {
+          clearTimeout(absenceTimerRef.current);
+          absenceTimerRef.current = null;
+        }
+      }
+
+      // ── Multiple faces ────────────────────────────────────────────────────
+      if (count > 1 && multiFaceEnabled) {
+        if (!multiFaceTimerRef.current) {
+          multiFaceTimerRef.current = setTimeout(() => {
+            reportEvent("MULTIPLE_FACES", "HIGH", `${count} faces detected in camera view`);
+            multiFaceTimerRef.current = null;
+          }, MULTI_FACE_GRACE_PERIOD_MS);
+        }
+      } else {
+        if (multiFaceTimerRef.current) {
+          clearTimeout(multiFaceTimerRef.current);
+          multiFaceTimerRef.current = null;
+        }
+      }
+    } catch (err) {
+      // Detection frame errors are non-fatal
+    }
+  }, [reportEvent]);
+
+  // ── Camera setup & Local Video Recording ───────────────────────────────────
+
+  const startCamera = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 480, height: 360, facingMode: "user" },
+        audio: false,
+      });
+      streamRef.current = stream;
+
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
+      }
+
+      setCameraReady(true);
+      setCameraError(null);
+
+      // Start recording media stream for proctoring audit
+      try {
+        recordedChunksRef.current = [];
+        let mimeType = "video/webm";
+        if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")) {
+          mimeType = "video/webm;codecs=vp8,opus";
+        } else if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8")) {
+          mimeType = "video/webm;codecs=vp8";
+        } else if (MediaRecorder.isTypeSupported("video/webm")) {
+          mimeType = "video/webm";
+        } else if (MediaRecorder.isTypeSupported("video/mp4")) {
+          mimeType = "video/mp4";
+        }
+        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            recordedChunksRef.current.push(e.data);
+          }
+        };
+        recorder.start(1000); // 1-second chunks
+        mediaRecorderRef.current = recorder;
+      } catch (recErr) {
+        console.warn("[Proctoring] MediaRecorder init failed:", recErr);
+      }
+
+      // Camera disconnect detection
+      stream.getVideoTracks().forEach((track) => {
+        track.addEventListener("ended", () => {
+          setCameraReady(false);
+          if (configRef.current?.camera_disconnect_detection_enabled !== false) {
+            reportEvent("CAMERA_DISCONNECT", "HIGH", "Camera stream was disconnected or revoked");
+          }
+        });
+      });
+    } catch (err: any) {
+      const msg =
+        err?.name === "NotAllowedError"
+          ? "Camera permission was denied"
+          : err?.name === "NotFoundError"
+          ? "No camera device found"
+          : "Failed to access camera";
+      setCameraError(msg);
+      setCameraReady(false);
+
+      if (err?.name === "NotAllowedError") {
+        reportEvent("CAMERA_PERMISSION_REVOKED", "CRITICAL", "Camera permission denied or revoked by candidate");
+      }
+    }
+  }, [reportEvent]);
+
+  // ── Browser event listeners ────────────────────────────────────────────────
+
+  const handleVisibilityChange = useCallback(() => {
+    if (document.hidden && configRef.current?.tab_switch_detection_enabled !== false) {
+      reportEvent("TAB_SWITCH", "HIGH", "Candidate switched to another browser tab or minimized the window");
+    } else if (!document.hidden) {
+      // Re-bind stream and resume play if video element was paused by browser tab-suspension
+      if (videoRef.current && streamRef.current) {
+        if (!videoRef.current.srcObject) {
+          videoRef.current.srcObject = streamRef.current;
+        }
+        videoRef.current.play().catch(() => {});
+      }
+    }
+  }, [reportEvent]);
+
+  const handleWindowBlur = useCallback(() => {
+    if (configRef.current?.window_focus_detection_enabled !== false) {
+      reportEvent("WINDOW_BLUR", "MEDIUM", "Browser window lost focus — candidate may have switched to another application");
+    }
+  }, [reportEvent]);
+
+  const handleFullscreenChange = useCallback(() => {
+    if (!document.fullscreenElement && configRef.current?.fullscreen_detection_enabled !== false) {
+      reportEvent("FULLSCREEN_EXIT", "LOW", "Candidate exited fullscreen mode");
+    }
+  }, [reportEvent]);
+
+  // ── Start / Stop ───────────────────────────────────────────────────────────
+
+  const startProctoring = useCallback(async () => {
+    if (!enabled) return;
+    if (activeRef.current) return;
+    activeRef.current = true;
+
+    await startCamera();
+    await initFaceDetector();
+
+    // Start face detection interval
+    if (!faceIntervalRef.current) {
+      faceIntervalRef.current = setInterval(runFaceDetection, FACE_DETECTION_INTERVAL_MS);
+    }
+
+    // Browser event listeners
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("blur", handleWindowBlur);
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+  }, [enabled, startCamera, initFaceDetector, runFaceDetection, handleVisibilityChange, handleWindowBlur, handleFullscreenChange]);
+
+  const stopProctoring = useCallback(() => {
+    activeRef.current = false;
+
+    // Stop face detection
+    if (faceIntervalRef.current) {
+      clearInterval(faceIntervalRef.current);
+      faceIntervalRef.current = null;
+    }
+    if (absenceTimerRef.current) {
+      clearTimeout(absenceTimerRef.current);
+      absenceTimerRef.current = null;
+    }
+    if (multiFaceTimerRef.current) {
+      clearTimeout(multiFaceTimerRef.current);
+      multiFaceTimerRef.current = null;
+    }
+
+    // Stop camera stream
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+
+    // Stop media recorder
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+    } catch (_) {}
+
+    // Remove browser event listeners
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+    window.removeEventListener("blur", handleWindowBlur);
+    document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, [handleVisibilityChange, handleWindowBlur, handleFullscreenChange]);
+
+  const getRecordedVideoBlob = useCallback(async (): Promise<Blob | null> => {
+    return new Promise((resolve) => {
+      try {
+        const recorder = mediaRecorderRef.current;
+        if (recorder && recorder.state !== "inactive") {
+          recorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) {
+              recordedChunksRef.current.push(e.data);
+            }
+          };
+          recorder.onstop = () => {
+            const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
+            resolve(blob);
+          };
+          recorder.stop();
+        } else if (recordedChunksRef.current.length > 0) {
+          const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
+          resolve(blob);
+        } else {
+          resolve(null);
+        }
+      } catch (e) {
+        console.warn("[Proctoring] getRecordedVideoBlob error:", e);
+        if (recordedChunksRef.current.length > 0) {
+          resolve(new Blob(recordedChunksRef.current, { type: "video/webm" }));
+        } else {
+          resolve(null);
+        }
+      }
+    });
+  }, []);
+
+  // ── Cleanup on unmount ─────────────────────────────────────────────────────
+
+  useEffect(() => {
+    return () => {
+      stopProctoring();
+      faceDetectorRef.current?.close?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return {
+    cameraReady,
+    cameraError,
+    faceCount,
+    warningCount,
+    isTerminated,
+    terminationReason,
+    videoRef,
+    startProctoring,
+    stopProctoring,
+    getRecordedVideoBlob,
+  };
+}

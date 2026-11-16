@@ -1,0 +1,9 @@
+Checking interview_questions...
+interview_questions: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) <class 'asyncpg.exceptions.DuplicateColumnError'>: column "assessment_id" of relation "interview_questions" already exists
+[SQL: ALTER TABLE interview_questions ADD COLUMN assessment_id UUID REFERENCES assessments(id)]
+(Background on this error at: https://sqlalche.me/e/20/f405)
+
+Checking coding_questions...
+coding_questions: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) <class 'asyncpg.exceptions.DuplicateColumnError'>: column "assessment_id" of relation "coding_questions" already exists
+[SQL: ALTER TABLE coding_questions ADD COLUMN assessment_id UUID REFERENCES assessments(id)]
+(Background on this error at: https://sqlalche.me/e/20/f405)

@@ -1,0 +1,8 @@
+ASSESSMENTS TABLE COLUMNS:
+('user_id', 'NO')
+('created_at', 'YES')
+('updated_at', 'YES')
+('id', 'NO')
+('job_role', 'NO')
+('name', 'NO')
+('jd_text', 'YES')

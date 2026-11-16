@@ -1,0 +1,25 @@
+INTERVIEWS TABLE COLUMNS:
+duration_seconds
+overall_score
+technical_score
+created_at
+updated_at
+coding_score
+structured_memory
+behavioral_score
+user_id
+assessment_id
+id
+video_url
+recording_status
+assessment_name
+candidate_name
+candidate_email
+candidate_experience
+job_role
+status
+current_round
+ai_recommendation
+invite_token
+jd_file_path
+jd_text

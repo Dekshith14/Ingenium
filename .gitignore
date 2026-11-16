@@ -7,10 +7,28 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
+# Node / Dependencies / Build
+node_modules/
+dist/
+dist-ssr/
 *.local
+
+# Environment variables
+.env
+.env.*
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+*.db
+*.class
+*.exe
 
 # Editor directories and files
 .vscode/*
@@ -22,7 +40,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-b a c k e n d / . e n v 
- 
- 
-.env
