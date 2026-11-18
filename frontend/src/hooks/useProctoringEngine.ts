@@ -132,6 +132,9 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
   const [isTerminated, setIsTerminated] = useState(false);
   const [terminationReason, setTerminationReason] = useState<string | null>(null);
 
+  // stopProctoringRef allows reportEvent to call stopProctoring without temporal dead zone hoisting issues
+  const stopProctoringRef = useRef<() => void>(() => {});
+
   // ── Event reporter ─────────────────────────────────────────────────────────
 
   const reportEvent = useCallback(
@@ -175,11 +178,14 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
         }
 
         if (response.is_terminated) {
-          setIsTerminated(true);
-          const reason = response.termination_reason ?? "Interview terminated by proctoring system";
-          setTerminationReason(reason);
-          onTerminatedRef.current?.(reason);
-          stopProctoring();
+          // If already terminated or actively stopping, avoid re-triggering termination callbacks
+          if (activeRef.current) {
+            setIsTerminated(true);
+            const reason = response.termination_reason ?? "Interview terminated by proctoring system";
+            setTerminationReason(reason);
+            stopProctoringRef.current();
+            onTerminatedRef.current?.(reason);
+          }
         }
       } catch (err) {
         console.warn("[Proctoring] Failed to record event:", eventType, err);
@@ -353,12 +359,17 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
   }, [reportEvent]);
 
   const handleWindowBlur = useCallback(() => {
-    if (configRef.current?.window_focus_detection_enabled !== false) {
+    // If window is blurred (e.g. system notification or browser window resize/subtitles popup),
+    // only flag if the document is actually marked hidden or inactive. If document is visible,
+    // candidate is still looking at the active screen.
+    if (document.hidden && configRef.current?.window_focus_detection_enabled !== false) {
       reportEvent("WINDOW_BLUR", "MEDIUM", "Browser window lost focus — candidate may have switched to another application");
     }
   }, [reportEvent]);
 
   const handleFullscreenChange = useCallback(() => {
+    // Guard: ignore fullscreen exits when proctoring is not active (e.g. post-submit browser auto-exit)
+    if (!activeRef.current) return;
     if (!document.fullscreenElement && configRef.current?.fullscreen_detection_enabled !== false) {
       reportEvent("FULLSCREEN_EXIT", "LOW", "Candidate exited fullscreen mode");
     }
@@ -387,6 +398,15 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
 
   const stopProctoring = useCallback(() => {
     activeRef.current = false;
+    sessionIdRef.current = null;
+    inviteTokenRef.current = null;
+
+    // Exit fullscreen first (before removing listeners) so the browser's
+    // automatic fullscreen-exit does not fire our FULLSCREEN_EXIT handler.
+    // We already set activeRef=false above so the handler is a no-op even if it fires.
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
 
     // Stop face detection
     if (faceIntervalRef.current) {
@@ -419,6 +439,8 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
     window.removeEventListener("blur", handleWindowBlur);
     document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, [handleVisibilityChange, handleWindowBlur, handleFullscreenChange]);
+
+  stopProctoringRef.current = stopProctoring;
 
   const getRecordedVideoBlob = useCallback(async (): Promise<Blob | null> => {
     return new Promise((resolve) => {

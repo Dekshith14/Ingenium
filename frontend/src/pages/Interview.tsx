@@ -377,11 +377,11 @@ export default function Interview() {
       return;
     }
     const codingQuestionsCount = questions.filter(q => q.question_type === "coding" || q.type === "coding").length;
-    if (questionSource === "hybrid" && codingQuestionsCount === 0) {
+    if (questionSource === "hybrid" && codingMode === "upload" && codingQuestionsCount === 0) {
       toast({ title: "No coding questions", description: "Please upload at least one coding question for Hybrid mode", variant: "destructive" });
       return;
     }
-    if (questionSource === "coding_only" && codingQuestionsCount === 0) {
+    if (questionSource === "coding_only" && codingMode === "upload" && codingQuestionsCount === 0) {
       toast({ title: "No questions uploaded", description: "Please upload at least one coding question", variant: "destructive" });
       return;
     }
@@ -392,8 +392,9 @@ export default function Interview() {
     try {
       // Create/Update interview record first if not already created
       let activeId = interviewId;
+      const effectiveJd = (jdText || "").trim() || (jobTitle ? `Role: ${jobTitle}. Skills: ${skillTags.join(", ")}` : "Software Engineer");
       if (!activeId) {
-        const interview = await createInterviewFromJD(jdText || "Manual Interview", {
+        const interview = await createInterviewFromJD(effectiveJd, {
           jobRole: jobTitle || undefined,
           experienceMin: expMin,
           experienceMax: expMax,
@@ -467,8 +468,14 @@ export default function Interview() {
         }
       }
 
-      // Generate questions (passes mode to backend)
-      const result = await generateQuestions(activeId, jdText, questionSource);
+      // Generate questions (passes mode, hint, and count to backend)
+      const result = await generateQuestions(
+        activeId,
+        effectiveJd,
+        questionSource,
+        codingHint,
+        numCodingChallenges
+      );
 
       const allQuestions = [
         ...(result.questions || []),
@@ -602,6 +609,11 @@ export default function Interview() {
     setGeneratingLink(true);
     try {
       await updateQuestionSelection(interviewId, questions);
+      const hasTech = selectedQs.some((q) => q.question_type === "technical");
+      const hasBehav = selectedQs.some((q) => q.question_type === "behavioral");
+      const hasCode = selectedQs.some((q) => q.question_type === "coding");
+      const startingRound = hasTech ? "technical" : hasBehav ? "behavioral" : hasCode ? "coding" : "technical";
+      await updateInterviewSettings(interviewId, { current_round: startingRound });
       setStep("schedule");
     } catch (err: any) {
       toast({ title: "Error updating questions", description: err.message, variant: "destructive" });
@@ -631,9 +643,16 @@ export default function Interview() {
 
     setGeneratingLink(true);
     try {
+      const selectedQs = questions.filter((q) => q.selected);
+      const hasTech = selectedQs.some((q) => q.question_type === "technical");
+      const hasBehav = selectedQs.some((q) => q.question_type === "behavioral");
+      const hasCode = selectedQs.some((q) => q.question_type === "coding");
+      const startingRound = hasTech ? "technical" : hasBehav ? "behavioral" : hasCode ? "coding" : "technical";
+
       // 1. Update duration and schedule settings
       await updateInterviewSettings(interviewId, {
         duration_minutes: finalDuration,
+        current_round: startingRound,
         passing_score_cutoff: cutoffScore,
         max_follow_ups: maxFollowUps,
         schedule: scheduleEnabled
@@ -1170,26 +1189,10 @@ export default function Interview() {
                               placeholder="e.g., Specific problem areas, custom algorithms, constraints, or company guidelines..."
                               className="w-full h-9 rounded-lg bg-secondary/40 border border-border/60 px-3 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary/50"
                             />
+                            <p className="text-[10px] text-muted-foreground/80 pt-0.5">
+                              Click <span className="font-semibold text-foreground">"Generate Interview Questions →"</span> on the right to build your coding assessment.
+                            </p>
                           </div>
-
-                          {/* Generate with AI button */}
-                          <Button
-                            type="button"
-                            variant="hero"
-                            onClick={handleGenerateCodingChallengesAi}
-                            disabled={generatingCodingAi}
-                            className="w-full h-10 text-xs font-semibold gap-2"
-                          >
-                            {generatingCodingAi ? (
-                              <>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Generating Challenges...
-                              </>
-                            ) : (
-                              <>
-                                <Sparkles className="h-3.5 w-3.5" /> Generate Coding Challenges with AI
-                              </>
-                            )}
-                          </Button>
                         </div>
                       ) : (
                         /* Tab 2: Upload File View */
@@ -1271,6 +1274,87 @@ export default function Interview() {
                       )}
                     </div>
                   )}
+
+                  {/* 5. Evaluation Criteria & Adaptive Probing */}
+                  <div className="rounded-xl border border-border/60 bg-card p-5 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
+                        <h3 className="text-sm font-semibold text-foreground tracking-tight">
+                          Evaluation Criteria & Adaptive Probing
+                        </h3>
+                      </div>
+                      <span className="text-xs text-muted-foreground tabular-nums font-mono">
+                        {cutoffScore}% cutoff
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                      {/* Passing Cutoff */}
+                      <div className="flex flex-col justify-between p-3.5 rounded-lg border border-border/50 bg-secondary/15 space-y-3">
+                        <div>
+                          <span className="text-xs font-medium text-foreground block">Passing score cutoff</span>
+                          <span className="text-[11px] text-muted-foreground block">Minimum score required to qualify</span>
+                        </div>
+                        <div className="space-y-2">
+                          {/* Slider with active fill */}
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="range"
+                              min="30"
+                              max="90"
+                              step="5"
+                              value={cutoffScore}
+                              onChange={(e) => setCutoffScore(parseInt(e.target.value, 10))}
+                              className="w-full h-1.5 bg-secondary rounded-lg appearance-none cursor-pointer accent-primary"
+                            />
+                            <div className="flex items-center justify-center bg-secondary/40 border border-border/60 rounded px-2 h-7 w-12 shrink-0 font-mono text-xs font-semibold text-foreground">
+                              {cutoffScore}%
+                            </div>
+                          </div>
+                          {/* Preset Buttons */}
+                          <div className="flex items-center justify-between gap-1.5 pt-1">
+                            {[50, 60, 70, 80].map((val) => (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={() => setCutoffScore(val)}
+                                className={`flex-1 py-1 rounded text-xs font-medium transition-colors border text-center ${
+                                  cutoffScore === val
+                                    ? "bg-secondary text-foreground font-semibold border-border/80"
+                                    : "bg-transparent border-transparent text-muted-foreground hover:text-foreground hover:bg-secondary/40"
+                                }`}
+                              >
+                                {val}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Adaptive Follow-Ups Limit */}
+                      <div className="flex flex-col justify-between p-3.5 rounded-lg border border-border/50 bg-secondary/15 space-y-3">
+                        <div>
+                          <span className="text-xs font-medium text-foreground block">Adaptive follow-up probes</span>
+                          <span className="text-[11px] text-muted-foreground block">
+                            Target probes per question topic ({maxFollowUps} max)
+                          </span>
+                        </div>
+                        <div>
+                          <select
+                            value={maxFollowUps}
+                            onChange={(e) => setMaxFollowUps(parseInt(e.target.value, 10))}
+                            className="w-full h-8 rounded-md bg-secondary/40 border border-border/60 px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary/60 cursor-pointer"
+                          >
+                            <option value="0">None (Single turn per question)</option>
+                            <option value="1">1 follow-up (Standard)</option>
+                            <option value="2">2 follow-ups (In-depth probe)</option>
+                            <option value="3">3 follow-ups (Exhaustive)</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* ── RIGHT COLUMN: Session Settings (5 cols) ── */}
@@ -1385,85 +1469,6 @@ export default function Interview() {
                     onChange={setProctoringConfig}
                   />
 
-                  {/* 4. Scoring Threshold & Adaptive Engine */}
-                  <div className="card-elevated rounded-xl border border-border/50 p-4 sm:p-5 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-foreground/90 uppercase tracking-wider">
-                        <CheckCircle2 className="h-4 w-4 text-primary" />
-                        <span>Adaptive Evaluation & Scoring</span>
-                      </div>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20">
-                        {cutoffScore}% Cutoff
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                      {/* Passing Cutoff */}
-                      <div className="flex flex-col justify-between p-3.5 rounded-lg border border-border/40 bg-secondary/20 space-y-3">
-                        <div>
-                          <span className="text-xs font-semibold text-foreground block">Passing Score Cutoff</span>
-                          <span className="text-[11px] text-muted-foreground block">Minimum score required to qualify</span>
-                        </div>
-                        <div className="space-y-2">
-                          {/* Slider with active fill */}
-                          <div className="flex items-center gap-3">
-                            <input
-                              type="range"
-                              min="30"
-                              max="90"
-                              step="5"
-                              value={cutoffScore}
-                              onChange={(e) => setCutoffScore(parseInt(e.target.value, 10))}
-                              className="w-full h-2 bg-secondary rounded-lg appearance-none cursor-pointer accent-primary"
-                            />
-                            <div className="flex items-center justify-center bg-secondary/70 border border-border/70 rounded-lg px-2 h-7 w-14 shrink-0 font-mono text-xs font-bold text-foreground">
-                              {cutoffScore}%
-                            </div>
-                          </div>
-                          {/* Preset Pills with proper spacing */}
-                          <div className="flex items-center justify-between gap-1.5 pt-1">
-                            {[50, 60, 70, 80].map((val) => (
-                              <button
-                                key={val}
-                                type="button"
-                                onClick={() => setCutoffScore(val)}
-                                className={`flex-1 py-1 rounded-md text-[11px] font-semibold transition-all border text-center ${
-                                  cutoffScore === val
-                                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                                    : "bg-secondary/40 border-border/50 text-muted-foreground hover:text-foreground hover:bg-secondary/60"
-                                }`}
-                              >
-                                {val}%
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Adaptive Follow-Ups Limit */}
-                      <div className="flex flex-col justify-between p-3.5 rounded-lg border border-border/40 bg-secondary/20 space-y-3">
-                        <div>
-                          <span className="text-xs font-semibold text-foreground block">Adaptive Follow-Up Probes</span>
-                          <span className="text-[11px] text-muted-foreground block">
-                            Follow-up probes per topic ({maxFollowUps} max)
-                          </span>
-                        </div>
-                        <div>
-                          <select
-                            value={maxFollowUps}
-                            onChange={(e) => setMaxFollowUps(parseInt(e.target.value, 10))}
-                            className="w-full h-8 rounded-lg bg-secondary/60 border border-border/70 px-2.5 text-xs font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-                          >
-                            <option value="0">0 (No follow-up probes)</option>
-                            <option value="1">1 Follow-up (Recommended)</option>
-                            <option value="2">2 Deep Follow-ups</option>
-                            <option value="3">3 Exhaustive Probes</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
                   {/* 5. Generate Button */}
                   <div className="pt-2">
                     <Button
@@ -1564,207 +1569,212 @@ export default function Interview() {
                 </div>
               )}
 
-              {/* 1. TECHNICAL QUESTIONS CARD */}
-              <div className="rounded-xl border border-border/50 bg-card/60 backdrop-blur-md overflow-hidden shadow-card">
-                <div className="flex items-center justify-between px-5 py-3.5 border-b border-border/40 bg-secondary/20">
-                  <div className="flex items-center gap-3">
-                    <div className="h-6 w-6 rounded-md flex items-center justify-center bg-primary/10 text-primary">
-                      <Lightbulb className="h-3.5 w-3.5" />
+              {/* 1. TECHNICAL QUESTIONS CARD (Hidden in Coding Only mode) */}
+              {questionSource !== "coding_only" && (
+                <div className="rounded-xl border border-border/50 bg-card/60 backdrop-blur-md overflow-hidden shadow-card">
+                  <div className="flex items-center justify-between px-5 py-3.5 border-b border-border/40 bg-secondary/20">
+                    <div className="flex items-center gap-3">
+                      <div className="h-6 w-6 rounded-md flex items-center justify-center bg-primary/10 text-primary">
+                        <Lightbulb className="h-3.5 w-3.5" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-foreground">Technical Questions</h3>
+                        <span className="text-[11px] text-muted-foreground">
+                          {groupedQuestions.technical.filter((q) => q.selected).length}/{groupedQuestions.technical.length} selected
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-xs font-bold text-foreground">Technical Questions</h3>
-                      <span className="text-[11px] text-muted-foreground">
-                        {groupedQuestions.technical.filter((q) => q.selected).length}/{groupedQuestions.technical.length} selected
-                      </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setAddModalType("technical")}
+                        className="h-7 text-[11px] font-semibold gap-1 bg-secondary/40 border-border/60 hover:bg-secondary"
+                      >
+                        <Plus className="h-3 w-3" /> Add
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          const allSel = groupedQuestions.technical.every((q) => q.selected);
+                          allSel ? deselectAll("technical") : selectAll("technical");
+                        }}
+                        className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                      >
+                        {groupedQuestions.technical.every((q) => q.selected) ? "Deselect All" : "Select All"}
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
+
+                  <div className="divide-y divide-border/20">
+                    {groupedQuestions.technical.map((q) => (
+                      <div
+                        key={q.id}
+                        onClick={() => toggleQuestion(q.id)}
+                        className={`flex items-start gap-3.5 px-5 py-3.5 cursor-pointer transition-colors hover:bg-secondary/20 ${
+                          q.selected ? "bg-primary/5" : ""
+                        }`}
+                      >
+                        <div
+                          className={`mt-0.5 h-4 w-4 rounded-[4px] border flex items-center justify-center flex-shrink-0 transition-colors ${
+                            q.selected ? "bg-primary border-primary text-primary-foreground" : "border-border/70 bg-transparent"
+                          }`}
+                        >
+                          {q.selected && <Check className="h-3 w-3 stroke-[3]" />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-medium text-foreground leading-relaxed">{q.question_text}</p>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="text-[10px] text-muted-foreground font-mono">
+                              {q.isCustom ? "Custom" : "AI"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {groupedQuestions.technical.length === 0 && (
+                      <div className="p-4 text-center text-xs text-muted-foreground">
+                        No technical questions generated. Click "+ Add" to add questions.
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-3 bg-secondary/10 border-t border-border/20 text-center">
+                    <button
+                      type="button"
                       onClick={() => setAddModalType("technical")}
-                      className="h-7 text-[11px] font-semibold gap-1 bg-secondary/40 border-border/60 hover:bg-secondary"
+                      className="text-xs font-semibold text-primary hover:underline hover:opacity-90 inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Plus className="h-3 w-3" /> Add
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        const allSel = groupedQuestions.technical.every((q) => q.selected);
-                        allSel ? deselectAll("technical") : selectAll("technical");
-                      }}
-                      className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-                    >
-                      {groupedQuestions.technical.every((q) => q.selected) ? "Deselect All" : "Select All"}
-                    </Button>
+                      <Plus className="h-3 w-3" /> Add Custom Question
+                    </button>
                   </div>
                 </div>
+              )}
 
-                <div className="divide-y divide-border/20">
-                  {groupedQuestions.technical.map((q) => (
-                    <div
-                      key={q.id}
-                      onClick={() => toggleQuestion(q.id)}
-                      className={`flex items-start gap-3.5 px-5 py-3.5 cursor-pointer transition-colors hover:bg-secondary/20 ${
-                        q.selected ? "bg-primary/5" : ""
-                      }`}
-                    >
+              {/* 2. BEHAVIORAL QUESTIONS CARD (Hidden in Coding Only mode) */}
+              {questionSource !== "coding_only" && (
+                <div className="rounded-xl border border-border/50 bg-card/60 backdrop-blur-md overflow-hidden shadow-card">
+                  <div className="flex items-center justify-between px-5 py-3.5 border-b border-border/40 bg-secondary/20">
+                    <div className="flex items-center gap-3">
+                      <div className="h-6 w-6 rounded-md flex items-center justify-center bg-primary/10 text-primary">
+                        <MessageSquare className="h-3.5 w-3.5" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold text-foreground">Behavioral Questions</h3>
+                        <span className="text-[11px] text-muted-foreground">
+                          {groupedQuestions.behavioral.filter((q) => q.selected).length}/{groupedQuestions.behavioral.length} selected
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setAddModalType("behavioral")}
+                        className="h-7 text-[11px] font-semibold gap-1 bg-secondary/40 border-border/60 hover:bg-secondary"
+                      >
+                        <Plus className="h-3 w-3" /> Add
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          const allSel = groupedQuestions.behavioral.every((q) => q.selected);
+                          allSel ? deselectAll("behavioral") : selectAll("behavioral");
+                        }}
+                        className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                      >
+                        {groupedQuestions.behavioral.every((q) => q.selected) ? "Deselect All" : "Select All"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-border/20">
+                    {groupedQuestions.behavioral.map((q) => (
                       <div
-                        className={`mt-0.5 h-4 w-4 rounded-[4px] border flex items-center justify-center flex-shrink-0 transition-colors ${
-                          q.selected ? "bg-primary border-primary text-primary-foreground" : "border-border/70 bg-transparent"
+                        key={q.id}
+                        onClick={() => toggleQuestion(q.id)}
+                        className={`flex items-start gap-3.5 px-5 py-3.5 cursor-pointer transition-colors hover:bg-secondary/20 ${
+                          q.selected ? "bg-primary/5" : ""
                         }`}
                       >
-                        {q.selected && <Check className="h-3 w-3 stroke-[3]" />}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-foreground leading-relaxed">{q.question_text}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-[10px] text-muted-foreground font-mono">
-                            {q.isCustom ? "Custom" : "AI"}
-                          </span>
+                        <div
+                          className={`mt-0.5 h-4 w-4 rounded-[4px] border flex items-center justify-center flex-shrink-0 transition-colors ${
+                            q.selected ? "bg-primary border-primary text-primary-foreground" : "border-border/70 bg-transparent"
+                          }`}
+                        >
+                          {q.selected && <Check className="h-3 w-3 stroke-[3]" />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-medium text-foreground leading-relaxed">{q.question_text}</p>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="text-[10px] text-muted-foreground font-mono">
+                              {q.isCustom ? "Custom" : "AI"}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
-                  {groupedQuestions.technical.length === 0 && (
-                    <div className="p-4 text-center text-xs text-muted-foreground">
-                      No technical questions generated. Click "+ Add" to add questions.
-                    </div>
-                  )}
-                </div>
-
-                <div className="p-3 bg-secondary/10 border-t border-border/20 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setAddModalType("technical")}
-                    className="text-xs font-semibold text-primary hover:underline hover:opacity-90 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="h-3 w-3" /> Add Custom Question
-                  </button>
-                </div>
-              </div>
-
-              {/* 2. BEHAVIORAL QUESTIONS CARD */}
-              <div className="rounded-xl border border-border/50 bg-card/60 backdrop-blur-md overflow-hidden shadow-card">
-                <div className="flex items-center justify-between px-5 py-3.5 border-b border-border/40 bg-secondary/20">
-                  <div className="flex items-center gap-3">
-                    <div className="h-6 w-6 rounded-md flex items-center justify-center bg-primary/10 text-primary">
-                      <MessageSquare className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <h3 className="text-xs font-bold text-foreground">Behavioral Questions</h3>
-                      <span className="text-[11px] text-muted-foreground">
-                        {groupedQuestions.behavioral.filter((q) => q.selected).length}/{groupedQuestions.behavioral.length} selected
-                      </span>
-                    </div>
+                    ))}
+                    {groupedQuestions.behavioral.length === 0 && (
+                      <div className="p-4 text-center text-xs text-muted-foreground">
+                        No behavioral questions generated. Click "+ Add" to add questions.
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
+
+                  <div className="p-3 bg-secondary/10 border-t border-border/20 text-center">
+                    <button
+                      type="button"
                       onClick={() => setAddModalType("behavioral")}
-                      className="h-7 text-[11px] font-semibold gap-1 bg-secondary/40 border-border/60 hover:bg-secondary"
+                      className="text-xs font-semibold text-primary hover:underline hover:opacity-90 inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Plus className="h-3 w-3" /> Add
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        const allSel = groupedQuestions.behavioral.every((q) => q.selected);
-                        allSel ? deselectAll("behavioral") : selectAll("behavioral");
-                      }}
-                      className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-                    >
-                      {groupedQuestions.behavioral.every((q) => q.selected) ? "Deselect All" : "Select All"}
-                    </Button>
+                      <Plus className="h-3 w-3" /> Add Custom Question
+                    </button>
                   </div>
                 </div>
+              )}
 
-                <div className="divide-y divide-border/20">
-                  {groupedQuestions.behavioral.map((q) => (
-                    <div
-                      key={q.id}
-                      onClick={() => toggleQuestion(q.id)}
-                      className={`flex items-start gap-3.5 px-5 py-3.5 cursor-pointer transition-colors hover:bg-secondary/20 ${
-                        q.selected ? "bg-primary/5" : ""
-                      }`}
-                    >
-                      <div
-                        className={`mt-0.5 h-4 w-4 rounded-[4px] border flex items-center justify-center flex-shrink-0 transition-colors ${
-                          q.selected ? "bg-primary border-primary text-primary-foreground" : "border-border/70 bg-transparent"
-                        }`}
+              {/* 3. CODING PROBLEMS CARD (Hidden in JD Only / Non-coding mode) */}
+              {questionSource !== "jd_only" && (
+                <div className="rounded-xl border border-border/50 bg-card/60 backdrop-blur-md overflow-hidden shadow-card">
+                  <div className="flex items-center justify-between px-5 py-3.5 border-b border-border/40 bg-secondary/20">
+                    <div className="flex items-center gap-3">
+                      <div className="h-6 w-6 rounded-md flex items-center justify-center bg-primary/10 text-primary">
+                        <Code2 className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <h3 className="text-xs font-bold text-foreground">Coding Problems</h3>
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-secondary/70 border border-border/60 text-muted-foreground">
+                          Hands-on coding & unit tests
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {groupedQuestions.coding.filter((q) => q.selected).length}/{groupedQuestions.coding.length} selected
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setAddModalType("coding")}
+                        className="h-7 text-[11px] font-semibold gap-1 bg-secondary/40 border-border/60 hover:bg-secondary"
                       >
-                        {q.selected && <Check className="h-3 w-3 stroke-[3]" />}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-foreground leading-relaxed">{q.question_text}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-[10px] text-muted-foreground font-mono">
-                            {q.isCustom ? "Custom" : "AI"}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  {groupedQuestions.behavioral.length === 0 && (
-                    <div className="p-4 text-center text-xs text-muted-foreground">
-                      No behavioral questions generated. Click "+ Add" to add questions.
-                    </div>
-                  )}
-                </div>
-
-                <div className="p-3 bg-secondary/10 border-t border-border/20 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setAddModalType("behavioral")}
-                    className="text-xs font-semibold text-primary hover:underline hover:opacity-90 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="h-3 w-3" /> Add Custom Question
-                  </button>
-                </div>
-              </div>
-
-              {/* 3. CODING PROBLEMS CARD */}
-              <div className="rounded-xl border border-border/50 bg-card/60 backdrop-blur-md overflow-hidden shadow-card">
-                <div className="flex items-center justify-between px-5 py-3.5 border-b border-border/40 bg-secondary/20">
-                  <div className="flex items-center gap-3">
-                    <div className="h-6 w-6 rounded-md flex items-center justify-center bg-primary/10 text-primary">
-                      <Code2 className="h-3.5 w-3.5" />
-                    </div>
-                    <div className="flex items-center gap-2.5">
-                      <h3 className="text-xs font-bold text-foreground">Coding Problems</h3>
-                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-secondary/70 border border-border/60 text-muted-foreground">
-                        Hands-on coding & unit tests
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {groupedQuestions.coding.filter((q) => q.selected).length}/{groupedQuestions.coding.length} selected
-                      </span>
+                        <Plus className="h-3 w-3" /> Add
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          const allSel = groupedQuestions.coding.every((q) => q.selected);
+                          allSel ? deselectAll("coding") : selectAll("coding");
+                        }}
+                        className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                      >
+                        {groupedQuestions.coding.every((q) => q.selected) ? "Deselect All" : "Select All"}
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setAddModalType("coding")}
-                      className="h-7 text-[11px] font-semibold gap-1 bg-secondary/40 border-border/60 hover:bg-secondary"
-                    >
-                      <Plus className="h-3 w-3" /> Add
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        const allSel = groupedQuestions.coding.every((q) => q.selected);
-                        allSel ? deselectAll("coding") : selectAll("coding");
-                      }}
-                      className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-                    >
-                      {groupedQuestions.coding.every((q) => q.selected) ? "Deselect All" : "Select All"}
-                    </Button>
-                  </div>
-                </div>
 
                 <div className="divide-y divide-border/20">
                   {groupedQuestions.coding.map((q) => {
@@ -1995,6 +2005,7 @@ export default function Interview() {
                   </button>
                 </div>
               </div>
+              )}
 
               {/* BOTTOM BAR: Question Selection Summary & Next Action */}
               <div className="rounded-xl border border-border/60 bg-card/90 backdrop-blur-md p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-card">
@@ -2009,15 +2020,21 @@ export default function Interview() {
                     Only selected questions will appear in the candidate interview rounds.
                   </p>
                   <div className="flex items-center gap-2 pt-1">
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                      {groupedQuestions.technical.filter((q) => q.selected).length}/{groupedQuestions.technical.length} Technical
-                    </span>
+                  {questionSource !== "jd_only" && (
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
                       {groupedQuestions.coding.filter((q) => q.selected).length}/{groupedQuestions.coding.length} Coding
                     </span>
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                      {groupedQuestions.behavioral.filter((q) => q.selected).length}/{groupedQuestions.behavioral.length} Behavioral
-                    </span>
+                  )}
+                  {questionSource !== "coding_only" && (
+                    <>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                        {groupedQuestions.technical.filter((q) => q.selected).length}/{groupedQuestions.technical.length} Technical
+                      </span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                        {groupedQuestions.behavioral.filter((q) => q.selected).length}/{groupedQuestions.behavioral.length} Behavioral
+                      </span>
+                    </>
+                  )}
                   </div>
                 </div>
 

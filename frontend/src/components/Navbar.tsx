@@ -28,67 +28,74 @@ export function Navbar() {
 
   return (
     <>
-      <nav className="fixed top-0 left-0 right-0 z-50 border-b border-border/50 bg-background/80 backdrop-blur-xl">
-        <div className="container mx-auto flex h-16 items-center justify-between px-4">
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
-              <Briefcase className="h-5 w-5 text-primary" />
+      <nav className="fixed top-0 left-0 right-0 z-50 border-b border-border/70 bg-background/85 backdrop-blur-xl">
+        <div className="container mx-auto flex h-16 items-center justify-between px-4 sm:px-6">
+          <Link to="/" className="flex items-center gap-2.5 group">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 border border-primary/20 text-primary transition-colors group-hover:bg-primary/15 group-hover:border-primary/40">
+              <Briefcase className="h-4.5 w-4.5" />
             </div>
             <div className="flex flex-col">
-              <span className="text-base sm:text-lg font-bold tracking-tight text-foreground leading-none">InterviewAI</span>
-              <span className="text-[9px] text-muted-foreground font-mono hidden sm:inline">Hiring Intelligence</span>
+              <span className="text-base font-extrabold tracking-tight text-foreground leading-none">IntelliHire</span>
+              <span className="text-[10px] text-muted-foreground/80 font-mono tracking-wider uppercase mt-0.5">Hiring Intelligence</span>
             </div>
           </Link>
 
-          <div className="hidden md:flex items-center gap-1">
-            {navLinks.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className={`px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
-                  location.pathname === link.href ? "text-primary bg-primary/10" : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
-                }`}
-              >
-                {link.label}
-              </a>
-            ))}
+          {/* Clean enterprise flat navigation */}
+          <div className="hidden md:flex items-center gap-6">
+            {navLinks.map((link) => {
+              const isActive = location.pathname === link.href;
+              return (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  className={`text-xs font-medium transition-colors relative py-1.5 ${
+                    isActive
+                      ? "text-foreground font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {link.label}
+                  {isActive && (
+                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
+                  )}
+                </a>
+              );
+            })}
           </div>
 
-          <div className="hidden md:flex items-center gap-2.5">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setDemoOpen(true)}
-              className="text-xs h-8 px-3 border-primary/30 text-foreground hover:bg-primary/10 hover:text-primary gap-1.5"
-            >
-              <Calendar className="w-3.5 h-3.5 text-primary" /> Book a Demo
-            </Button>
-
+          <div className="hidden md:flex items-center gap-2">
             <ThemeToggle />
-
             {user ? (
-              <div className="flex items-center gap-2 bg-secondary/60 border border-border/60 py-1 px-3 rounded-full">
-                <span className="text-xs font-medium text-foreground/90 max-w-[120px] truncate" title={user.email}>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono text-muted-foreground/80 max-w-[130px] truncate" title={user.email}>
                   {user.email}
                 </span>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={handleSignOut}
-                  className="h-7 px-2.5 rounded-full text-xs font-semibold shadow-sm hover:opacity-90"
-                >
-                  <LogOut className="h-3 w-3 mr-1" /> Sign Out
+                <Link to="/interview">
+                  <Button variant="default" size="default" className="h-9 px-4 text-xs font-semibold gap-2 shadow-sm rounded-lg">
+                    <Briefcase className="h-4 w-4" /> New Assessment
+                  </Button>
+                </Link>
+                <Button variant="ghost" size="sm" onClick={handleSignOut} className="h-8 text-xs text-muted-foreground hover:text-destructive">
+                  <LogOut className="h-3.5 w-3.5 mr-1" /> Sign Out
                 </Button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs font-medium border-border/70 hover:bg-secondary/60"
+                  onClick={() => setDemoOpen(true)}
+                >
+                  <Calendar className="h-3.5 w-3.5 mr-1.5 text-primary" /> Request Demo
+                </Button>
                 <Link to="/auth">
-                  <Button variant="ghost" size="sm" className="font-semibold px-3 text-xs h-8">
+                  <Button variant="ghost" size="sm" className="h-8 text-xs font-semibold">
                     Sign In
                   </Button>
                 </Link>
                 <Link to="/interview">
-                  <Button variant="hero" size="sm" className="font-semibold px-3.5 text-xs h-8 shadow-sm">
+                  <Button variant="default" size="sm" className="h-8 text-xs font-semibold shadow-xs">
                     Start Screening
                   </Button>
                 </Link>

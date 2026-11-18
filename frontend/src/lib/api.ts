@@ -116,9 +116,15 @@ export async function createInterviewFromJD(
   return data;
 }
 
-export async function generateQuestions(interviewId: string, jdText: string, mode?: string) {
+export async function generateQuestions(
+  interviewId: string,
+  jdText: string,
+  mode?: string,
+  hint?: string,
+  count?: number
+) {
   const { data, error } = await supabase.functions.invoke("generate-questions", {
-    body: { interview_id: interviewId, jd_text: jdText, mode },
+    body: { interview_id: interviewId, jd_text: jdText, mode, hint, count },
   });
   if (error) throw error;
   return data;
@@ -199,6 +205,7 @@ export async function updateInterviewSettings(
   interviewId: string,
   settings: {
     duration_minutes?: number;
+    current_round?: string;
     schedule?: {
       enabled: boolean;
       start_time?: string;

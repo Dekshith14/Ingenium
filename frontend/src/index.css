@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,61 +6,64 @@
 
 @layer base {
   :root {
-    --background: 222 47% 6%;
-    --foreground: 210 40% 96%;
+    /* Sophisticated Dark Palette: Slate & Cyan Enterprise Identity */
+    --background: 222 47% 5%;
+    --foreground: 210 30% 98%;
 
-    --card: 222 44% 8%;
-    --card-foreground: 210 40% 96%;
+    --card: 222 40% 7.5%;
+    --card-foreground: 210 30% 98%;
 
-    --popover: 222 44% 8%;
-    --popover-foreground: 210 40% 96%;
+    --popover: 222 40% 7.5%;
+    --popover-foreground: 210 30% 98%;
 
-    --primary: 190 95% 50%;
+    /* Crisp Precision Teal / Cyan Accent */
+    --primary: 187 90% 45%;
     --primary-foreground: 222 47% 6%;
 
-    --secondary: 222 30% 14%;
-    --secondary-foreground: 210 40% 90%;
+    --secondary: 222 28% 12%;
+    --secondary-foreground: 210 25% 90%;
 
-    --muted: 222 30% 12%;
-    --muted-foreground: 215 20% 55%;
+    --muted: 222 25% 11%;
+    --muted-foreground: 215 16% 56%;
 
-    --accent: 190 80% 40%;
+    --accent: 187 75% 38%;
     --accent-foreground: 210 40% 98%;
 
-    --destructive: 0 72% 51%;
+    --destructive: 0 75% 54%;
     --destructive-foreground: 210 40% 98%;
 
-    --success: 150 60% 45%;
+    --success: 154 65% 42%;
     --success-foreground: 210 40% 98%;
 
-    --warning: 38 92% 50%;
+    --warning: 38 88% 50%;
     --warning-foreground: 222 47% 6%;
 
-    --border: 222 20% 16%;
-    --input: 222 20% 16%;
-    --ring: 190 95% 50%;
+    --border: 222 22% 14%;
+    --input: 222 22% 14%;
+    --ring: 187 90% 45%;
 
-    --radius: 0.75rem;
+    --radius: 0.65rem;
 
-    --sidebar-background: 222 44% 7%;
+    --sidebar-background: 222 44% 6%;
     --sidebar-foreground: 210 20% 70%;
-    --sidebar-primary: 190 95% 50%;
+    --sidebar-primary: 187 90% 45%;
     --sidebar-primary-foreground: 222 47% 6%;
-    --sidebar-accent: 222 30% 12%;
-    --sidebar-accent-foreground: 210 40% 96%;
-    --sidebar-border: 222 20% 14%;
-    --sidebar-ring: 190 95% 50%;
+    --sidebar-accent: 222 28% 11%;
+    --sidebar-accent-foreground: 210 30% 98%;
+    --sidebar-border: 222 22% 13%;
+    --sidebar-ring: 187 90% 45%;
 
-    --gradient-primary: linear-gradient(135deg, hsl(190, 95%, 50%), hsl(220, 90%, 60%));
-    --gradient-card: linear-gradient(145deg, hsl(222, 44%, 10%), hsl(222, 44%, 7%));
-    --gradient-glow: radial-gradient(ellipse at 50% 0%, hsl(190, 95%, 50%, 0.15), transparent 60%);
-    --shadow-glow: 0 0 40px -10px hsl(190, 95%, 50%, 0.3);
-    --shadow-card: 0 4px 24px -4px hsl(222, 47%, 3%, 0.5);
+    /* Refined subtle gradients */
+    --gradient-primary: linear-gradient(135deg, hsl(187, 90%, 45%), hsl(210, 85%, 55%));
+    --gradient-card: linear-gradient(180deg, hsl(222, 38%, 9%), hsl(222, 42%, 6.5%));
+    --gradient-glow: radial-gradient(ellipse at 50% 0%, hsl(187, 90%, 45%, 0.12), transparent 60%);
+    --shadow-glow: 0 0 35px -8px hsl(187, 90%, 45%, 0.25);
+    --shadow-card: 0 4px 20px -2px rgba(2, 6, 23, 0.6), 0 1px 2px 0 rgba(2, 6, 23, 0.4);
   }
 
-  /* Light / White Theme Mode */
+  /* Light / White Theme Mode: Pristine Enterprise B2B SaaS Cleanliness */
   .light {
-    --background: 0 0% 100%;
+    --background: 210 20% 98%;
     --foreground: 222 47% 11%;
 
     --card: 0 0% 100%;
@@ -69,42 +72,42 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
 
-    --primary: 190 95% 40%;
+    --primary: 187 90% 36%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 210 20% 96%;
+    --secondary: 214 32% 94%;
     --secondary-foreground: 222 47% 15%;
 
-    --muted: 210 20% 96%;
-    --muted-foreground: 215 16% 45%;
+    --muted: 214 28% 95%;
+    --muted-foreground: 215 16% 46%;
 
-    --accent: 190 85% 42%;
+    --accent: 187 80% 36%;
     --accent-foreground: 0 0% 100%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 80% 55%;
     --destructive-foreground: 0 0% 98%;
 
-    --success: 150 70% 36%;
+    --success: 154 70% 34%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;
+    --warning: 38 90% 45%;
     --warning-foreground: 222 47% 11%;
 
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 190 95% 40%;
+    --border: 214 32% 89%;
+    --input: 214 32% 89%;
+    --ring: 187 90% 36%;
 
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 222 47% 20%;
-    --sidebar-primary: 190 95% 40%;
+    --sidebar-primary: 187 90% 36%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 210 20% 96%;
+    --sidebar-accent: 214 32% 94%;
     --sidebar-accent-foreground: 222 47% 11%;
-    --sidebar-border: 214 32% 91%;
-    --sidebar-ring: 190 95% 40%;
+    --sidebar-border: 214 32% 89%;
+    --sidebar-ring: 187 90% 36%;
 
-    --gradient-primary: linear-gradient(135deg, hsl(190, 95%, 40%), hsl(220, 90%, 50%));
-    --gradient-card: linear-gradient(145deg, #ffffff, #ffffff);
+    --gradient-primary: linear-gradient(135deg, hsl(187, 90%, 36%), hsl(210, 85%, 45%));
+    --gradient-card: linear-gradient(180deg, #ffffff, #fbfcfe);
     --gradient-glow: none;
     --shadow-glow: none;
     --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05);
@@ -123,7 +126,7 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 
   code, pre, .font-mono {

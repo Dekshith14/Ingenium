@@ -70,13 +70,11 @@ export default function Auth() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center px-4 relative overflow-hidden">
-      <div className="absolute inset-0 bg-grid opacity-30" />
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[400px]" style={{ background: "var(--gradient-glow)" }} />
-
+    <div className="min-h-screen bg-background flex items-center justify-center px-4 relative">
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4 }}
         className="relative w-full max-w-md z-10"
       >
         {/* Back to Home Link */}
@@ -89,25 +87,25 @@ export default function Auth() {
           </Link>
         </div>
 
-        <div className="card-elevated rounded-2xl border border-border/50 p-8 shadow-xl bg-card/90 backdrop-blur-md">
+        <div className="rounded-xl border border-border/60 p-7 shadow-xs bg-card">
           {/* Logo Header */}
-          <div className="flex items-center justify-center gap-2 mb-6">
-            <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Brain className="h-5 w-5 text-primary" />
+          <div className="flex items-center justify-center gap-2.5 mb-5">
+            <div className="h-9 w-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+              <Brain className="h-4.5 w-4.5" />
             </div>
-            <span className="text-xl font-bold tracking-tight">InterviewAI</span>
+            <span className="text-lg font-bold tracking-tight text-foreground">IntelliHire</span>
           </div>
 
           {/* Heading */}
-          <h2 className="text-xl font-bold text-center mb-1">
-            {mode === "signin" && "Welcome back"}
-            {mode === "signup" && "Create your account"}
-            {mode === "forgot" && "Reset your password"}
+          <h2 className="text-xl font-semibold text-center text-foreground mb-1">
+            {mode === "signin" && "Recruiter Sign In"}
+            {mode === "signup" && "Create Recruiter Account"}
+            {mode === "forgot" && "Reset Password"}
           </h2>
-          <p className="text-sm text-muted-foreground text-center mb-6">
-            {mode === "signin" && "Sign in to continue to your dashboard"}
-            {mode === "signup" && "Start conducting AI interviews today"}
-            {mode === "forgot" && "Enter your email and choose a new password"}
+          <p className="text-xs text-muted-foreground text-center mb-6">
+            {mode === "signin" && "Sign in to access your candidate operations console"}
+            {mode === "signup" && "Set up your technical hiring workspace"}
+            {mode === "forgot" && "Enter your email address to reset your password"}
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-4">

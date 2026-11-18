@@ -1,10 +1,22 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
-import { motion } from "framer-motion";
 import {
-  Users, Clock, CheckCircle2, AlertTriangle, Plus, Search, Filter,
-  MoreVertical, Play, Eye, Loader2, Trash2, Link2, Copy, Check, Timer, Edit2
+  Users,
+  Clock,
+  CheckCircle2,
+  Plus,
+  Search,
+  Filter,
+  Eye,
+  Loader2,
+  Trash2,
+  Link2,
+  Check,
+  Timer,
+  Edit2,
+  ArrowUpDown,
+  Briefcase,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -12,15 +24,90 @@ import { getInterviews, deleteInterview } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { EditInterviewModal } from "@/components/interview/EditInterviewModal";
 
-const statusStyles: Record<string, string> = {
-  completed: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20",
-  auto_submitted: "bg-purple-500/15 text-purple-300 border border-purple-500/30",
-  in_progress: "bg-blue-500/10 text-blue-400 border border-blue-500/20",
-  pending: "bg-amber-500/10 text-amber-400 border border-amber-500/20",
-  link_created: "bg-amber-500/10 text-amber-400 border border-amber-500/20",
-  scheduled: "bg-cyan-500/10 text-cyan-400 border border-cyan-500/20",
-  expired: "bg-rose-500/15 text-rose-300 border border-rose-500/30",
-  flagged: "bg-destructive/10 text-destructive border border-destructive/20",
+type StatusFilter = "all" | "completed" | "in_progress" | "pending" | "auto_submitted";
+
+interface StatusBadgeConfig {
+  label: string;
+  dotClass: string;
+  textClass: string;
+}
+
+const getStatusConfig = (
+  status: string,
+  autoSubmitted: boolean,
+  isExpired: boolean,
+  hasCandidate: boolean
+): StatusBadgeConfig => {
+  if (autoSubmitted) {
+    return {
+      label: "Auto-submitted",
+      dotClass: "bg-purple-600 dark:bg-purple-400",
+      textClass: "text-purple-700 dark:text-purple-300",
+    };
+  }
+  if (isExpired) {
+    return {
+      label: "Window closed",
+      dotClass: "bg-rose-600 dark:bg-rose-400",
+      textClass: "text-rose-700 dark:text-rose-300",
+    };
+  }
+  if (!hasCandidate && status === "pending") {
+    return {
+      label: "Link created",
+      dotClass: "bg-zinc-500 dark:bg-zinc-400",
+      textClass: "text-zinc-600 dark:text-zinc-300",
+    };
+  }
+
+  switch (status) {
+    case "completed":
+      return {
+        label: "Completed",
+        dotClass: "bg-emerald-600 dark:bg-emerald-400",
+        textClass: "text-emerald-700 dark:text-emerald-300",
+      };
+    case "in_progress":
+      return {
+        label: "In progress",
+        dotClass: "bg-sky-600 dark:bg-sky-400",
+        textClass: "text-sky-700 dark:text-sky-300",
+      };
+    case "pending":
+    case "scheduled":
+      return {
+        label: "Scheduled",
+        dotClass: "bg-amber-600 dark:bg-amber-400",
+        textClass: "text-amber-700 dark:text-amber-300",
+      };
+    case "flagged":
+      return {
+        label: "Integrity flag",
+        dotClass: "bg-rose-600 dark:bg-rose-400",
+        textClass: "text-rose-700 dark:text-rose-300",
+      };
+    default:
+      return {
+        label: status ? status.replace("_", " ") : "Draft",
+        dotClass: "bg-zinc-500 dark:bg-zinc-400",
+        textClass: "text-zinc-600 dark:text-zinc-300",
+      };
+  }
+};
+
+const formatDate = (dateString?: string) => {
+  if (!dateString) return "—";
+  try {
+    const d = new Date(dateString);
+    if (isNaN(d.getTime())) return "—";
+    return new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }).format(d);
+  } catch {
+    return "—";
+  }
 };
 
 export default function Dashboard() {
@@ -30,6 +117,11 @@ export default function Dashboard() {
   const [interviews, setInterviews] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [roleFilter, setRoleFilter] = useState<string>("all");
+  const [sortField, setSortField] = useState<"created_at" | "overall_score">("created_at");
+  const [sortAsc, setSortAsc] = useState(false);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [editingInterviewId, setEditingInterviewId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,20 +139,29 @@ export default function Dashboard() {
       const data = await getInterviews();
       setInterviews(data || []);
     } catch (err: any) {
-      toast({ title: "Error loading interviews", description: err.message, variant: "destructive" });
+      toast({
+        title: "Error loading assessments",
+        description: err.message,
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm("Are you sure you want to delete this interview record?")) return;
+    if (!window.confirm("Delete this candidate assessment record? This action cannot be undone.")) return;
     try {
       await deleteInterview(id);
       setInterviews((prev) => prev.filter((i) => i.id !== id));
-      toast({ title: "Interview deleted successfully" });
+      toast({ title: "Assessment record removed" });
     } catch (err: any) {
-      toast({ title: "Failed to delete interview", description: err.message, variant: "destructive" });
+      toast({
+        title: "Failed to delete assessment",
+        description: err.message,
+        variant: "destructive",
+      });
     }
   };
 
@@ -69,101 +170,410 @@ export default function Dashboard() {
     if (!inviteToken) return;
     const link = `${window.location.origin}/take-interview?token=${inviteToken}`;
     await navigator.clipboard.writeText(link);
-    toast({ title: "Candidate link copied to clipboard!" });
+    setCopiedToken(inviteToken);
+    toast({ title: "Candidate link copied to clipboard" });
+    setTimeout(() => setCopiedToken(null), 2000);
   };
 
-  const filteredInterviews = interviews.filter(
-    (i) =>
-      i.candidate_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      i.job_role?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Distinct roles for dropdown
+  const uniqueRoles = useMemo(() => {
+    const roles = new Set<string>();
+    interviews.forEach((i) => {
+      const r = i.job_role === "From JD" ? "Software Engineer" : i.job_role;
+      if (r && r.trim()) roles.add(r.trim());
+    });
+    return Array.from(roles);
+  }, [interviews]);
 
+  // Derived metrics
+  const totalCount = interviews.length;
+  const completedList = interviews.filter(
+    (i) => i.status === "completed" && !(i.auto_submitted || i.submission_type === "auto_submitted")
+  );
+  const completedCount = completedList.length;
+
+  const inProgressCount = interviews.filter((i) => i.status === "in_progress").length;
+  const pendingCount = interviews.filter(
+    (i) => i.status === "pending" || i.status === "scheduled" || i.status === "link_created"
+  ).length;
   const autoSubmittedCount = interviews.filter(
     (i) => i.auto_submitted || i.submission_type === "auto_submitted"
   ).length;
 
-  const stats = [
-    { label: "Total Interviews", value: interviews.length, icon: Users, color: "text-primary bg-primary/10" },
-    { label: "Pending", value: interviews.filter((i) => i.status === "pending" || i.status === "scheduled").length, icon: Clock, color: "text-amber-400 bg-amber-500/10" },
-    { label: "In Progress", value: interviews.filter((i) => i.status === "in_progress").length, icon: Clock, color: "text-blue-400 bg-blue-500/10" },
-    { label: "Completed", value: interviews.filter((i) => i.status === "completed" && !(i.auto_submitted || i.submission_type === "auto_submitted")).length, icon: CheckCircle2, color: "text-emerald-400 bg-emerald-500/10" },
-    { label: "Auto-Submitted", value: autoSubmittedCount, icon: Timer, color: "text-purple-400 bg-purple-500/10" },
-  ];
+  // Average benchmark score
+  const scoredInterviews = completedList.filter(
+    (i) => typeof i.overall_score === "number" && !isNaN(i.overall_score)
+  );
+  const avgScore =
+    scoredInterviews.length > 0
+      ? Math.round(
+          scoredInterviews.reduce((acc, i) => acc + Number(i.overall_score), 0) /
+            scoredInterviews.length
+        )
+      : null;
+
+  // Filtered & sorted records
+  const filteredInterviews = useMemo(() => {
+    return interviews
+      .filter((i) => {
+        const candidate = (i.candidate_name || "").toLowerCase();
+        const role = (i.job_role === "From JD" ? "Software Engineer" : i.job_role || "").toLowerCase();
+        const q = searchQuery.toLowerCase().trim();
+        const matchesQuery = !q || candidate.includes(q) || role.includes(q);
+
+        if (!matchesQuery) return false;
+
+        const isAuto = i.auto_submitted || i.submission_type === "auto_submitted";
+
+        if (statusFilter === "completed") {
+          if (i.status !== "completed" || isAuto) return false;
+        } else if (statusFilter === "in_progress") {
+          if (i.status !== "in_progress") return false;
+        } else if (statusFilter === "pending") {
+          if (i.status !== "pending" && i.status !== "scheduled") return false;
+        } else if (statusFilter === "auto_submitted") {
+          if (!isAuto) return false;
+        }
+
+        if (roleFilter !== "all") {
+          const currentRole = i.job_role === "From JD" ? "Software Engineer" : i.job_role;
+          if (currentRole !== roleFilter) return false;
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortField === "overall_score") {
+          const scoreA = a.overall_score ?? -1;
+          const scoreB = b.overall_score ?? -1;
+          return sortAsc ? scoreA - scoreB : scoreB - scoreA;
+        }
+        const timeA = new Date(a.created_at || 0).getTime();
+        const timeB = new Date(b.created_at || 0).getTime();
+        return sortAsc ? timeA - timeB : timeB - timeA;
+      });
+  }, [interviews, searchQuery, statusFilter, roleFilter, sortField, sortAsc]);
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <span className="text-xs text-muted-foreground">Loading talent operations console...</span>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background text-foreground flex flex-col font-sans">
       <Navbar />
-      <div className="container mx-auto px-4 pt-24 pb-16">
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-          className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-2xl font-bold">Recruiter Dashboard</h1>
-            <p className="text-sm text-muted-foreground mt-1">Manage interviews and review candidate performance</p>
-          </div>
-          <Link to="/interview">
-            <Button variant="hero" size="sm"><Plus className="h-4 w-4 mr-1" /> New Interview</Button>
-          </Link>
-        </motion.div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
-          {stats.map((s, i) => (
-            <motion.div key={s.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.05 }} className="card-elevated rounded-xl border border-border/50 p-5">
-              <div className="flex items-center justify-between mb-3">
-                <div className={`h-9 w-9 rounded-lg flex items-center justify-center ${s.color}`}>
-                  <s.icon className="h-4 w-4" />
+      <main className="flex-1 container mx-auto px-4 sm:px-6 pt-20 pb-16 max-w-7xl">
+        {/* Crisp Editorial Header */}
+        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-border/40">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-muted-foreground">Talent Operations</span>
+              <span className="text-border/60">·</span>
+              <span className="text-xs text-muted-foreground">Active Pipeline</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+              Candidate Assessments
+            </h1>
+            <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl leading-relaxed">
+              Real-time technical screening, calibrated rubric scoring, and proctoring audit trails.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <Link to="/interview">
+              <Button
+                variant="default"
+                size="default"
+                className="h-10 px-5 text-sm font-semibold gap-2 shadow-sm transition-colors rounded-lg"
+              >
+                <Plus className="h-4 w-4" /> New Assessment
+              </Button>
+            </Link>
+          </div>
+        </header>
+
+        {/* Structured KPI Strip with Clear Information Hierarchy */}
+        <section className="py-5 border-b border-border/40" aria-label="Pipeline Metrics">
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-px bg-border/40 rounded-lg overflow-hidden border border-border/40">
+            {/* Primary Hero Metric: Active Pipeline */}
+            <div className="bg-card p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">Active Pipeline</span>
+                <Users className="h-3.5 w-3.5 text-muted-foreground/60" />
+              </div>
+              <div className="mt-2.5">
+                <div className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+                  {totalCount}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Total candidates
                 </div>
               </div>
-              <div className="text-2xl font-bold">{s.value}</div>
-              <div className="text-xs text-muted-foreground mt-1">{s.label}</div>
-            </motion.div>
-          ))}
-        </div>
+            </div>
 
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
-          className="card-elevated rounded-xl border border-border/50">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between p-4 border-b border-border/50 gap-3">
-            <h2 className="font-semibold text-sm sm:text-base">Recent Interviews</h2>
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 sm:flex-initial">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                <input
-                  placeholder="Search..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="h-8 rounded-md bg-secondary border border-border/50 pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50 w-full sm:w-48"
-                />
+            {/* In Progress */}
+            <div className="bg-card p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">In Progress</span>
+                <Clock className="h-3.5 w-3.5 text-sky-400/80" />
               </div>
-              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0"><Filter className="h-3.5 w-3.5" /></Button>
+              <div className="mt-2.5">
+                <div className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+                  {inProgressCount}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Live sessions
+                </div>
+              </div>
+            </div>
+
+            {/* Pending / Scheduled */}
+            <div className="bg-card p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">Pending</span>
+                <Clock className="h-3.5 w-3.5 text-muted-foreground/60" />
+              </div>
+              <div className="mt-2.5">
+                <div className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+                  {pendingCount}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Awaiting candidate
+                </div>
+              </div>
+            </div>
+
+            {/* Completed Assessments with Average Score */}
+            <div className="bg-card p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">Completed</span>
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400/80" />
+              </div>
+              <div className="mt-2.5">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+                    {completedCount}
+                  </span>
+                  {avgScore !== null && (
+                    <span className="text-xs text-emerald-400 font-medium tabular-nums">
+                      avg {avgScore}%
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Scored & debriefed
+                </div>
+              </div>
+            </div>
+
+            {/* Auto-Submitted */}
+            <div className="bg-card p-4 flex flex-col justify-between col-span-2 md:col-span-4 lg:col-span-1">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">Auto-Submitted</span>
+                <Timer className="h-3.5 w-3.5 text-purple-400/80" />
+              </div>
+              <div className="mt-2.5">
+                <div className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+                  {autoSubmittedCount}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Concluded by timer
+                </div>
+              </div>
             </div>
           </div>
+        </section>
 
+        {/* Filter & Search Toolbar */}
+        <section className="pt-5 pb-3.5" aria-label="Queue Controls">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Status Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1 lg:pb-0">
+              <button
+                type="button"
+                onClick={() => setStatusFilter("all")}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  statusFilter === "all"
+                    ? "bg-secondary text-foreground font-semibold border border-border/80"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/40 border border-transparent"
+                }`}
+              >
+                All ({totalCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter("completed")}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  statusFilter === "completed"
+                    ? "bg-secondary text-foreground font-semibold border border-border/80"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/40 border border-transparent"
+                }`}
+              >
+                Completed ({completedCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter("in_progress")}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  statusFilter === "in_progress"
+                    ? "bg-secondary text-foreground font-semibold border border-border/80"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/40 border border-transparent"
+                }`}
+              >
+                In Progress ({inProgressCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter("pending")}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                  statusFilter === "pending"
+                    ? "bg-secondary text-foreground font-semibold border border-border/80"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/40 border border-transparent"
+                }`}
+              >
+                Pending ({pendingCount})
+              </button>
+              {autoSubmittedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter("auto_submitted")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    statusFilter === "auto_submitted"
+                      ? "bg-secondary text-foreground font-semibold border border-border/80"
+                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/40 border border-transparent"
+                  }`}
+                >
+                  Auto-Submitted ({autoSubmittedCount})
+                </button>
+              )}
+            </div>
+
+            {/* Search and Role Filter */}
+            <div className="flex items-center gap-2">
+              {uniqueRoles.length > 1 && (
+                <div className="relative">
+                  <select
+                    value={roleFilter}
+                    onChange={(e) => setRoleFilter(e.target.value)}
+                    className="h-8 rounded-md bg-card border border-border/60 px-2.5 pr-7 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary/60 cursor-pointer appearance-none"
+                    aria-label="Filter by target role"
+                  >
+                    <option value="all">All Roles</option>
+                    {uniqueRoles.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                  <Filter className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
+                </div>
+              )}
+
+              <div className="relative flex-1 sm:w-60">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                <input
+                  type="text"
+                  placeholder="Search candidate or role..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full h-8 rounded-md bg-card border border-border/60 pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
+                />
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (sortField === "created_at") {
+                    setSortAsc(!sortAsc);
+                  } else {
+                    setSortField("created_at");
+                    setSortAsc(false);
+                  }
+                }}
+                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground border-border/60"
+                title="Toggle sort date"
+              >
+                <ArrowUpDown className="h-3 w-3 mr-1 text-muted-foreground" />
+                <span className="hidden sm:inline">
+                  {sortField === "created_at" ? (sortAsc ? "Oldest" : "Recent") : "Date"}
+                </span>
+              </Button>
+            </div>
+          </div>
+        </section>
+
+        {/* Candidate Assessments Table */}
+        <section className="bg-card rounded-lg border border-border/50 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-border/30">
-                  <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Candidate</th>
-                  <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Role</th>
-                  <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Status</th>
-                  <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Score</th>
-                  <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Round</th>
-                  <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Date</th>
-                  <th className="text-right text-xs font-medium text-muted-foreground px-4 py-3">Actions</th>
+                <tr className="border-b border-border/50 bg-secondary/30 text-xs font-medium text-muted-foreground">
+                  <th scope="col" className="py-2.5 px-4 w-[280px]">
+                    Candidate
+                  </th>
+                  <th scope="col" className="py-2.5 px-4">
+                    Role
+                  </th>
+                  <th scope="col" className="py-2.5 px-4">
+                    Status
+                  </th>
+                  <th
+                    scope="col"
+                    className="py-2.5 px-4 cursor-pointer hover:text-foreground select-none"
+                    onClick={() => {
+                      if (sortField === "overall_score") {
+                        setSortAsc(!sortAsc);
+                      } else {
+                        setSortField("overall_score");
+                        setSortAsc(false);
+                      }
+                    }}
+                  >
+                    <div className="flex items-center gap-1">
+                      <span>Score</span>
+                      <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                    </div>
+                  </th>
+                  <th scope="col" className="py-2.5 px-4 hidden md:table-cell">
+                    Round
+                  </th>
+                  <th scope="col" className="py-2.5 px-4 hidden lg:table-cell">
+                    Created
+                  </th>
+                  <th scope="col" className="py-2.5 px-4 text-right">
+                    Actions
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-border/30 text-xs">
                 {filteredInterviews.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-12 text-muted-foreground text-sm">
-                      {interviews.length === 0 ? "No interviews yet. Start your first one!" : "No matching interviews."}
+                    <td colSpan={7} className="text-center py-16 px-4">
+                      <div className="max-w-sm mx-auto text-center space-y-2">
+                        <p className="text-sm font-medium text-foreground">
+                          {interviews.length === 0 ? "No assessments created yet" : "No matching assessments found"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {interviews.length === 0
+                            ? "Configure a new technical job assessment with proctoring parameters and calibrated questions."
+                            : "Try clearing your search terms or adjusting the status and role filters."}
+                        </p>
+                        {interviews.length === 0 && (
+                          <div className="pt-2">
+                            <Link to="/interview">
+                              <Button variant="default" size="sm" className="h-8 text-xs font-semibold gap-1.5">
+                                <Plus className="h-3.5 w-3.5" /> Create Assessment
+                              </Button>
+                            </Link>
+                          </div>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -171,84 +581,157 @@ export default function Dashboard() {
                     const hasCandidate = Boolean(interview.candidate_name && interview.candidate_name.trim());
                     const displayName = hasCandidate ? interview.candidate_name : "Awaiting Candidate";
                     const initials = hasCandidate
-                      ? interview.candidate_name.split(" ").map((n: string) => n[0]).join("").substring(0, 2)
+                      ? interview.candidate_name
+                          .split(" ")
+                          .filter(Boolean)
+                          .map((n: string) => n[0])
+                          .join("")
+                          .substring(0, 2)
+                          .toUpperCase()
                       : "—";
 
-                    const isAutoSubmitted = interview.auto_submitted || interview.submission_type === "auto_submitted";
-                    const isScheduleExpired = interview.schedule_expired && interview.status !== "completed";
+                    const isAutoSubmitted =
+                      interview.auto_submitted || interview.submission_type === "auto_submitted";
+                    const isScheduleExpired =
+                      interview.schedule_expired && interview.status !== "completed";
 
-                    let badgeText = interview.status?.replace("_", " ");
-                    let badgeStyle = statusStyles[interview.status] || "";
+                    const statusConfig = getStatusConfig(
+                      interview.status,
+                      isAutoSubmitted,
+                      isScheduleExpired,
+                      hasCandidate
+                    );
 
-                    if (isAutoSubmitted) {
-                      badgeText = "Auto-Submitted";
-                      badgeStyle = statusStyles.auto_submitted;
-                    } else if (isScheduleExpired) {
-                      badgeText = "Window Closed";
-                      badgeStyle = statusStyles.expired;
-                    } else if (!hasCandidate && interview.status === "pending") {
-                      badgeText = "Link Created";
-                      badgeStyle = statusStyles.link_created;
-                    }
+                    const roleTitle =
+                      interview.job_role === "From JD"
+                        ? "Software Engineer"
+                        : interview.job_role || "Technical Role";
+
+                    const hasScore =
+                      interview.overall_score !== null &&
+                      interview.overall_score !== undefined &&
+                      !isNaN(interview.overall_score);
 
                     return (
-                      <tr key={interview.id} className="border-b border-border/20 hover:bg-secondary/30 transition-colors">
-                        <td className="px-4 py-3">
+                      <tr
+                        key={interview.id}
+                        onClick={() => navigate(`/results?id=${interview.id}`)}
+                        className="group hover:bg-secondary/40 cursor-pointer transition-colors"
+                      >
+                        {/* Candidate Name & Info */}
+                        <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
-                            <div className={`h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold ${
-                              hasCandidate ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground border border-border/40"
-                            }`}>
+                            <div
+                              className={`h-8 w-8 rounded-md flex items-center justify-center text-xs font-medium shrink-0 transition-colors ${
+                                hasCandidate
+                                  ? "bg-secondary text-foreground border border-border/70"
+                                  : "bg-secondary/50 text-muted-foreground border border-border/40"
+                              }`}
+                            >
                               {initials}
                             </div>
-                            <div>
-                              <span className={`text-sm font-medium ${hasCandidate ? "text-foreground" : "text-muted-foreground italic"}`}>
+                            <div className="min-w-0">
+                              <div
+                                className={`text-sm font-medium truncate ${
+                                  hasCandidate ? "text-foreground group-hover:text-primary transition-colors" : "text-muted-foreground"
+                                }`}
+                              >
                                 {displayName}
-                              </span>
-                              {!hasCandidate && (
-                                <p className="text-[11px] text-muted-foreground/70">
-                                  {isScheduleExpired ? "Slot window expired" : `Link ready · ${interview.duration_minutes || 60}m limit`}
-                                </p>
-                              )}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground truncate font-normal">
+                                {!hasCandidate
+                                  ? `Link active · ${interview.duration_minutes || 45}m window`
+                                  : interview.candidate_email || "Verified Candidate"}
+                              </div>
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-sm text-foreground/90 font-medium">
-                          {interview.job_role === "From JD" ? "Software Engineer" : interview.job_role}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${badgeStyle}`}>
-                            {badgeText}
+
+                        {/* Target Role */}
+                        <td className="py-3 px-4 font-normal text-foreground/90">
+                          <span className="truncate block max-w-[200px]" title={roleTitle}>
+                            {roleTitle}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
-                          {interview.overall_score !== null && interview.overall_score !== undefined ? (
-                            <span className={`text-sm font-semibold ${interview.overall_score >= 80 ? "text-success" : interview.overall_score >= 60 ? "text-warning" : "text-destructive"}`}>
-                              {interview.overall_score}%
+
+                        {/* Status */}
+                        <td className="py-3 px-4">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusConfig.dotClass}`} />
+                            <span className={`text-xs font-medium ${statusConfig.textClass}`}>
+                              {statusConfig.label}
                             </span>
+                          </div>
+                        </td>
+
+                        {/* Score Display */}
+                        <td className="py-3 px-4">
+                          {hasScore ? (
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`text-xs font-semibold tabular-nums w-8 text-right ${
+                                  interview.overall_score >= 80
+                                    ? "text-emerald-400"
+                                    : interview.overall_score >= 60
+                                    ? "text-amber-400"
+                                    : "text-rose-400"
+                                }`}
+                              >
+                                {interview.overall_score}%
+                              </span>
+                              {/* Horizontal micro score meter */}
+                              <div className="w-16 h-1.5 rounded-full bg-secondary overflow-hidden hidden sm:block">
+                                <div
+                                  className={`h-full rounded-full transition-all ${
+                                    interview.overall_score >= 80
+                                      ? "bg-emerald-400"
+                                      : interview.overall_score >= 60
+                                      ? "bg-amber-400"
+                                      : "bg-rose-400"
+                                  }`}
+                                  style={{ width: `${Math.min(100, Math.max(0, interview.overall_score))}%` }}
+                                />
+                              </div>
+                            </div>
                           ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
+                            <span className="text-xs text-muted-foreground/60">—</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground capitalize">{interview.current_round}</td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">{new Date(interview.created_at).toLocaleDateString()}</td>
-                        <td className="px-4 py-3 text-right">
+
+                        {/* Assessment Phase */}
+                        <td className="py-3 px-4 hidden md:table-cell text-muted-foreground capitalize">
+                          {interview.current_round || "Standard"}
+                        </td>
+
+                        {/* Date Created */}
+                        <td className="py-3 px-4 hidden lg:table-cell text-muted-foreground text-[11px]">
+                          {formatDate(interview.created_at)}
+                        </td>
+
+                        {/* Actions */}
+                        <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1">
                             {interview.invite_token && (
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                                title="Copy Candidate Interview Link"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-secondary rounded"
+                                title="Copy Candidate Invite Link"
                                 onClick={(e) => handleCopyLink(interview.invite_token, e)}
                               >
-                                <Link2 className="h-3.5 w-3.5" />
+                                {copiedToken === interview.invite_token ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                                ) : (
+                                  <Link2 className="h-3.5 w-3.5" />
+                                )}
                               </Button>
                             )}
+
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 text-muted-foreground hover:text-primary"
-                              title="Edit Interview Link, Time Slot & Questions"
+                              className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-secondary rounded"
+                              title="Edit Interview Config & Questions"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setEditingInterviewId(interview.id);
@@ -256,16 +739,26 @@ export default function Dashboard() {
                             >
                               <Edit2 className="h-3.5 w-3.5" />
                             </Button>
-                            <Link to={`/results?id=${interview.id}`}>
-                              <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" title="View Results">
+
+                            <Link
+                              to={`/results?id=${interview.id}`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-secondary rounded"
+                                title="View Assessment Results"
+                              >
                                 <Eye className="h-3.5 w-3.5" />
                               </Button>
                             </Link>
+
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                              title="Delete Interview"
+                              className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded"
+                              title="Delete Interview Record"
                               onClick={(e) => handleDelete(interview.id, e)}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -279,8 +772,21 @@ export default function Dashboard() {
               </tbody>
             </table>
           </div>
-        </motion.div>
-      </div>
+
+          {/* Table Footer Summary */}
+          {filteredInterviews.length > 0 && (
+            <div className="py-2.5 px-4 border-t border-border/40 bg-secondary/15 flex items-center justify-between text-[11px] text-muted-foreground">
+              <div>
+                Showing {filteredInterviews.length} of {totalCount} assessment
+                {totalCount === 1 ? "" : "s"}
+              </div>
+              <div className="hidden sm:block">
+                Click any row to open the complete Executive Dossier & Proctoring Audit
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
 
       {/* Edit Interview Modal */}
       <EditInterviewModal

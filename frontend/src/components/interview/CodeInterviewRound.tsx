@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { 
   Play, Send, RotateCcw, Monitor, Code2, 
   ChevronRight, Info, AlertTriangle, CheckCircle2, 
-  XCircle, Clock, Terminal, Layout, BookOpen
+  XCircle, Clock, Terminal, Layout, BookOpen, Sun, Moon, Keyboard
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { executeCode, submitCodingSolution } from "@/lib/api";
@@ -47,6 +47,8 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
   const [results, setResults] = useState<any>(null);
   const [testCaseResults, setTestCaseResults] = useState<{input: string; expected: string; actual: string; passed: boolean}[]>([]);
   const [activeTab, setActiveTab] = useState<"description" | "results">("description");
+  const [editorTheme, setEditorTheme] = useState<"vs-dark" | "light">("vs-dark");
+  const editorRef = useRef<any>(null);
 
   // Maintain code per language so switching languages preserves written code,
   // and re-renders do NOT overwrite the candidate's work!
@@ -161,24 +163,30 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
   };
 
   return (
-    <div className="flex flex-col h-screen bg-[#0f172a] text-slate-200 overflow-hidden">
-      {/* Header */}
-      <header className="h-14 border-b border-slate-800 flex items-center justify-between px-6 bg-[#1e293b]/50 backdrop-blur-md">
+    <div className="flex flex-col h-screen bg-[#090d16] text-slate-100 overflow-hidden font-sans">
+      {/* Precision IDE Header */}
+      <header className="h-14 border-b border-slate-800/80 flex items-center justify-between px-5 bg-[#0e1424]/90 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className="bg-primary/20 p-2 rounded-lg">
-            <Code2 className="h-5 w-5 text-primary" />
+          <div className="bg-primary/10 border border-primary/25 p-1.5 rounded-lg text-primary">
+            <Code2 className="h-4.5 w-4.5" />
           </div>
-          <h1 className="font-bold text-lg tracking-tight">Coding Assessment</h1>
-          <span className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-          <span className="text-slate-400 text-sm font-medium">{question.title}</span>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-widest text-primary font-bold">
+                Coding Assessment
+              </span>
+              <span className="text-slate-600">•</span>
+              <span className="text-slate-200 text-xs font-bold tracking-tight">{question.title}</span>
+            </div>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {remainingSeconds !== null && (
-            <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium tabular-nums border transition-all ${
+            <div className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono font-bold tabular-nums border transition-all ${
               remainingSeconds < 300
                 ? "bg-rose-500/15 border-rose-500/40 text-rose-300 animate-pulse"
-                : "bg-slate-800 border-slate-700 text-slate-300"
+                : "bg-slate-900/80 border-slate-700/80 text-slate-300"
             }`}>
               <Clock className={`h-3.5 w-3.5 ${remainingSeconds < 300 ? "text-rose-400" : "text-primary"}`} />
               <span>
@@ -191,35 +199,46 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
           <select 
             value={language} 
             onChange={(e) => handleLanguageChange(e.target.value)}
-            className="bg-slate-800 border-slate-700 text-slate-200 text-sm rounded-md px-3 py-1.5 focus:ring-1 focus:ring-primary outline-none transition-all cursor-pointer"
+            className="bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold rounded-md px-2.5 h-8 focus:ring-1 focus:ring-primary outline-none transition-all cursor-pointer"
           >
-            <option value="javascript">JavaScript</option>
-            <option value="python">Python</option>
-            <option value="cpp">C++</option>
-            <option value="java">Java</option>
+            <option value="javascript">JavaScript (ES6+)</option>
+            <option value="python">Python 3.10</option>
+            <option value="cpp">C++ (GCC)</option>
+            <option value="java">Java (OpenJDK)</option>
           </select>
+
+          {/* Theme switcher */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setEditorTheme(prev => prev === "vs-dark" ? "light" : "vs-dark")}
+            className="h-8 w-8 p-0 border-slate-700 hover:bg-slate-800 text-slate-300"
+            title={`Switch to ${editorTheme === "vs-dark" ? "Light" : "Dark"} editor theme`}
+          >
+            {editorTheme === "vs-dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </Button>
 
           <Button 
             variant="outline" 
             size="sm" 
             onClick={resetCode}
-            className="border-slate-700 hover:bg-slate-800 text-slate-300"
+            className="h-8 border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-medium"
           >
-            <RotateCcw className="h-4 w-4 mr-2" />
+            <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
             Reset
           </Button>
-
-          <div className="h-6 w-px bg-slate-800 mx-1" />
 
           <Button 
             variant="secondary" 
             size="sm" 
             onClick={handleRun}
             disabled={isRunning || isSubmitting}
-            className="bg-slate-800 hover:bg-slate-700 text-slate-200"
+            className="h-8 bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold gap-1.5 border border-slate-700"
+            title="Run tests (Ctrl + Enter)"
           >
-            <Play className="h-4 w-4 mr-2" />
-            Run
+            <Play className="h-3.5 w-3.5 fill-current text-primary" />
+            <span>Run Tests</span>
+            <kbd className="hidden md:inline-block ml-1 px-1 py-0.2 bg-slate-900 text-[10px] text-slate-400 rounded border border-slate-700 font-mono">^↵</kbd>
           </Button>
 
           <Button 
@@ -227,9 +246,10 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
             size="sm" 
             onClick={handleSubmit}
             disabled={isRunning || isSubmitting}
+            className="h-8 text-xs font-bold gap-1.5 shadow-sm"
           >
             {isSubmitting ? "Submitting..." : "Submit Solution"}
-            <Send className="h-4 w-4 ml-2" />
+            <Send className="h-3.5 w-3.5" />
           </Button>
         </div>
       </header>
@@ -237,24 +257,24 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
       {/* Main Content */}
       <main className="flex-1 flex overflow-hidden">
         {/* Left Panel: Description */}
-        <div className="w-1/3 border-r border-slate-800 flex flex-col bg-[#111827]">
-          <div className="flex border-b border-slate-800">
+        <div className="w-1/3 border-r border-slate-800/80 flex flex-col bg-[#0b0f19]">
+          <div className="flex border-b border-slate-800 bg-[#0e1424]/60">
             <button 
               onClick={() => setActiveTab("description")}
-              className={`flex-1 py-3 text-xs font-bold uppercase tracking-wider transition-all ${activeTab === "description" ? "bg-slate-800/50 text-primary border-b-2 border-primary" : "text-slate-500 hover:text-slate-300"}`}
+              className={`flex-1 py-2.5 text-xs font-bold uppercase tracking-wider transition-all ${activeTab === "description" ? "bg-slate-800/60 text-primary border-b-2 border-primary" : "text-slate-400 hover:text-slate-200"}`}
             >
-              <div className="flex items-center justify-center gap-2">
+              <div className="flex items-center justify-center gap-1.5">
                 <BookOpen className="h-3.5 w-3.5" />
-                Problem
+                Problem Spec
               </div>
             </button>
             <button 
               onClick={() => setActiveTab("results")}
-              className={`flex-1 py-3 text-xs font-bold uppercase tracking-wider transition-all ${activeTab === "results" ? "bg-slate-800/50 text-accent border-b-2 border-accent" : "text-slate-500 hover:text-slate-300"}`}
+              className={`flex-1 py-2.5 text-xs font-bold uppercase tracking-wider transition-all ${activeTab === "results" ? "bg-slate-800/60 text-primary border-b-2 border-primary" : "text-slate-400 hover:text-slate-200"}`}
             >
-              <div className="flex items-center justify-center gap-2">
+              <div className="flex items-center justify-center gap-1.5">
                 <Terminal className="h-3.5 w-3.5" />
-                Results
+                Execution Results
               </div>
             </button>
           </div>
@@ -428,7 +448,7 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
             <Editor
               height="100%"
               language={language}
-              theme="vs-dark"
+              theme={editorTheme}
               value={code}
               onChange={(val) => {
                 const updated = val || "";
@@ -451,22 +471,42 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
                 bracketPairColorization: { enabled: true },
                 guides: { indentation: true },
                 automaticLayout: true,
+                quickSuggestions: {
+                  other: true,
+                  comments: false,
+                  strings: true
+                },
+                suggestOnTriggerCharacters: true,
+                acceptSuggestionOnEnter: "on",
+                tabCompletion: "on",
+                wordBasedSuggestions: "currentDocument",
               }}
-              onMount={(editor) => {
+              onMount={(editor, monaco) => {
+                editorRef.current = editor;
                 editor.focus();
+
+                // Bind Ctrl+Enter (or Cmd+Enter on Mac) to run tests directly from editor
+                editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                  handleRun();
+                });
               }}
             />
           </div>
           
           {/* Bottom Bar for Editor Status */}
-          <div className="h-8 border-t border-slate-800 flex items-center px-4 bg-[#0f172a] text-[10px] font-medium text-slate-500 uppercase tracking-widest gap-4">
-             <div className="flex items-center gap-1.5">
-               <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-               Live Editor
+          <div className="h-8 border-t border-slate-800 flex items-center justify-between px-4 bg-[#0f172a] text-[10px] font-medium text-slate-500 uppercase tracking-widest">
+             <div className="flex items-center gap-4">
+               <div className="flex items-center gap-1.5">
+                 <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                 Live Editor
+               </div>
+               <div className="flex items-center gap-1.5">
+                 <Info className="h-3 w-3" />
+                 Autosave Active
+               </div>
              </div>
-             <div className="flex items-center gap-1.5">
-               <Info className="h-3 w-3" />
-               Autosave Active
+             <div className="flex items-center gap-2 text-slate-400 font-mono lowercase">
+               <span><kbd className="px-1 py-0.5 bg-slate-800 rounded border border-slate-700">ctrl+enter</kbd> to run</span>
              </div>
           </div>
         </div>

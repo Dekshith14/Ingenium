@@ -13,70 +13,63 @@ export function HeroSection() {
     navigate("/");
   };
   return (
-    <section className="relative min-h-[90vh] flex items-center justify-center overflow-hidden">
-      {/* Background grid */}
-      <div className="absolute inset-0 bg-grid opacity-40" />
-      {/* Glow orb */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full bg-primary/5 blur-[120px]" />
-
-      <div className="container relative z-10 mx-auto px-4 pt-24 pb-16 text-center">
+    <section className="relative min-h-[85vh] flex items-center justify-center overflow-hidden border-b border-border/30">
+      <div className="container relative z-10 mx-auto px-4 pt-24 pb-16 text-center max-w-5xl">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-4 py-1.5 text-xs font-medium text-primary mb-8"
+          transition={{ duration: 0.5 }}
+          className="inline-flex items-center gap-2 rounded-md border border-border/60 bg-secondary/40 px-3.5 py-1 text-xs font-medium text-muted-foreground mb-6"
         >
-          <Sparkles className="h-3.5 w-3.5" />
-          AI-Powered Interview Intelligence
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+          Autonomous Technical Hiring Intelligence
         </motion.div>
 
         <motion.h1
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.1 }}
-          className="text-4xl sm:text-5xl md:text-7xl font-bold tracking-tight leading-[1.1] mb-6"
+          transition={{ duration: 0.5, delay: 0.08 }}
+          className="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight leading-[1.15] mb-6 text-foreground"
         >
-          The Future of
+          Calibrated Technical Interviews.
           <br />
-          <span className="gradient-text">Intelligent Hiring</span>
+          <span className="text-primary">Defensible Hiring Decisions.</span>
         </motion.h1>
 
         <motion.p
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="mx-auto max-w-2xl text-lg text-muted-foreground mb-10"
+          transition={{ duration: 0.5, delay: 0.16 }}
+          className="mx-auto max-w-2xl text-base sm:text-lg text-muted-foreground mb-10 leading-relaxed font-normal"
         >
-          Conduct adaptive, multi-round interviews with AI avatars that understand
-          context, evaluate code, and detect emotions — delivering data-driven
-          hiring decisions at scale.
+          Conduct adaptive technical interviews with context-aware dialogue, sandboxed Monaco code execution, and tamper-proof proctoring audit trails.
         </motion.p>
 
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.3 }}
-          className="flex flex-col sm:flex-row gap-4 justify-center items-center"
+          transition={{ duration: 0.5, delay: 0.24 }}
+          className="flex flex-col sm:flex-row gap-3.5 justify-center items-center"
         >
           <Link to="/interview">
-            <Button variant="hero" size="lg" className="text-base px-8 w-full sm:w-auto">
-              Start Interview
-              <ArrowRight className="ml-1 h-4 w-4" />
+            <Button variant="default" size="lg" className="h-11 px-7 text-sm font-semibold gap-2 shadow-xs rounded-lg">
+              Start Screening
+              <ArrowRight className="h-4 w-4" />
             </Button>
           </Link>
 
           {user ? (
             <div className="flex gap-3 w-full sm:w-auto">
               <Link to="/dashboard" className="flex-1 sm:flex-none">
-                <Button variant="heroOutline" size="lg" className="text-base px-6 w-full">
-                  Dashboard
+                <Button variant="outline" size="lg" className="h-11 px-6 text-sm font-medium border-border/70 hover:bg-secondary rounded-lg">
+                  Recruiter Console
                 </Button>
               </Link>
               <Button
-                variant="destructive"
+                variant="ghost"
                 size="lg"
                 onClick={handleSignOut}
-                className="text-base px-6 font-semibold"
+                className="h-11 px-5 text-sm font-medium text-muted-foreground hover:text-destructive rounded-lg"
               >
                 <LogOut className="mr-1.5 h-4 w-4" /> Sign Out
               </Button>
@@ -84,37 +77,32 @@ export function HeroSection() {
           ) : (
             <div className="flex gap-3 w-full sm:w-auto">
               <Link to="/auth" className="flex-1 sm:flex-none">
-                <Button variant="heroOutline" size="lg" className="text-base px-8 w-full">
-                  <LogIn className="mr-2 h-4 w-4 text-primary" /> Sign In
-                </Button>
-              </Link>
-              <Link to="/auth" className="flex-1 sm:flex-none">
-                <Button variant="outline" size="lg" className="text-base px-6 w-full border-border/80 hover:bg-secondary">
-                  Create Account
+                <Button variant="outline" size="lg" className="h-11 px-6 text-sm font-medium border-border/70 hover:bg-secondary rounded-lg">
+                  <LogIn className="mr-2 h-4 w-4 text-muted-foreground" /> Recruiter Sign In
                 </Button>
               </Link>
             </div>
           )}
         </motion.div>
 
-        {/* Stats */}
+        {/* Structured Benchmarks / Trust Metrics */}
         <motion.div
-          initial={{ opacity: 0, y: 30 }}
+          initial={{ opacity: 0, y: 25 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.5 }}
-          className="mt-20 grid grid-cols-2 md:grid-cols-4 gap-6 max-w-3xl mx-auto"
+          transition={{ duration: 0.5, delay: 0.35 }}
+          className="mt-16 pt-8 border-t border-border/30 grid grid-cols-2 md:grid-cols-4 gap-6 max-w-3xl mx-auto"
         >
           {[
-            { value: "1000+", label: "Concurrent Sessions" },
-            { value: "<2s", label: "AI Response Time" },
-            { value: "99%", label: "Uptime SLA" },
-            { value: "95%", label: "Hiring Accuracy" },
+            { value: "< 24h", label: "Screening Turnaround" },
+            { value: "1-Probe", label: "Adaptive Depth Max" },
+            { value: "100%", label: "Sandboxed Execution" },
+            { value: "Zero-Trust", label: "Integrity Audit" },
           ].map((stat) => (
             <div key={stat.label} className="text-center">
-              <div className="text-2xl md:text-3xl font-bold gradient-text">
+              <div className="text-xl sm:text-2xl font-bold font-mono tracking-tight text-foreground tabular-nums">
                 {stat.value}
               </div>
-              <div className="text-xs text-muted-foreground mt-1">{stat.label}</div>
+              <div className="text-xs text-muted-foreground mt-1 font-medium">{stat.label}</div>
             </div>
           ))}
         </motion.div>

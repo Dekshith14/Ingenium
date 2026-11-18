@@ -712,7 +712,7 @@ export function FeaturesSection() {
             </h2>
 
             <p className="text-xs sm:text-base text-muted-foreground leading-relaxed">
-              Join forward-thinking engineering organizations using InterviewAI to automate technical rounds, verify candidate integrity, and make fast, evidence-based hires.
+              Join forward-thinking engineering organizations using IntelliHire to automate technical rounds, verify candidate integrity, and make fast, calibrated hires.
             </p>
 
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">

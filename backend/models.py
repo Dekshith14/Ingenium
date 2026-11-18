@@ -528,6 +528,8 @@ class GenerateQuestionsRequest(BaseModel):
     interview_id: str
     jd_text:      str
     mode:         Optional[str] = "jd_only"  # "hybrid", "jd_only", "coding_only"
+    hint:         Optional[str] = None
+    count:        Optional[int] = 2
 
 
 class ScoreAnswersRequest(BaseModel):

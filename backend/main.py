@@ -1489,6 +1489,21 @@ async def ai_interview_endpoint(
         if q.question_type.strip().lower() == round_lower
     ]
 
+    # If the requested round has no selected questions, but other selected questions exist,
+    # auto-switch to the round that actually has questions (e.g. behavioral if no technical questions selected)
+    if not selected_questions and all_selected:
+        available_types = [q.question_type.strip().lower() for q in all_selected]
+        for fallback_round in ["behavioral", "technical"]:
+            if fallback_round in available_types:
+                round_lower = fallback_round
+                selected_questions = [
+                    {"id": str(q.id), "text": q.question_text}
+                    for q in all_selected
+                    if q.question_type.strip().lower() == round_lower
+                ]
+                print(f"[ROUND FALLBACK] Switched round to '{round_lower}' based on available selected questions.")
+                break
+
     # ── DEBUG: print exactly what questions we got for this round ──────────
     print(f"\n{'='*60}")
     print(f"[ROUND] {round_lower.upper()} | Interview: {body.interview_id}")
@@ -1539,7 +1554,7 @@ async def ai_interview_endpoint(
     parsed_res, adaptive_state, new_q_to_persist = await execute_adaptive_turn(
         interview_id=body.interview_id,
         message=body.message,
-        round_type=body.round,
+        round_type=round_lower,
         job_role=body.job_role,
         jd_text=jd_text_str,
         candidate_name=candidate_name,
@@ -1576,11 +1591,12 @@ async def ai_interview_endpoint(
             q_row = q_res.scalar_one_or_none()
             if q_row:
                 existing = (q_row.candidate_answer or "").strip()
-                if not existing or adaptive_state.follow_up_count == 0:
+                if not existing:
                     q_row.candidate_answer = f"[Initial Answer]\n{body.message}"
                 else:
+                    follow_up_num = existing.count("[Follow-up") + 1
                     q_row.candidate_answer = (
-                        existing + f"\n\n[Follow-up {adaptive_state.follow_up_count}]\n{body.message}"
+                        existing + f"\n\n[Follow-up {follow_up_num}]\n{body.message}"
                     )
                 if parsed_res.get("analysis"):
                     analysis_data = parsed_res["analysis"]
@@ -1618,12 +1634,12 @@ async def ai_interview_endpoint(
     has_behav = any(q.question_type == "behavioral" for q in all_iq)
 
     next_round = "completed"
-    if body.round == "technical":
+    if round_lower == "technical":
         if has_behav:
             next_round = "behavioral"
         elif has_coding:
             next_round = "coding"
-    elif body.round == "behavioral":
+    elif round_lower == "behavioral":
         if has_coding:
             next_round = "coding"
 
@@ -1636,10 +1652,10 @@ async def ai_interview_endpoint(
                 "how you approach real-world team and problem-solving scenarios."
             )
         elif next_round == "coding":
-            closing_text = f"That wraps up our {body.round} questions, {candidate_name}. Great, next we'll be moving into the coding round."
+            closing_text = f"That wraps up our {round_lower} questions, {candidate_name}. Great, next we'll be moving into the coding round."
         else:
             closing_text = (
-                f"That wraps up our {body.round} questions, {candidate_name}. "
+                f"That wraps up our {round_lower} questions, {candidate_name}. "
                 "Thank you so much for your time and thoughtful responses today. "
                 "Our team will carefully review everything and you'll hear back from us "
                 "within 3 to 5 business days. It was a genuine pleasure speaking with you — "
@@ -1755,15 +1771,76 @@ async def generate_questions_endpoint(
             conceptual_data = []
 
         # 4. Generate or Fetch Coding Questions
-        if mode == "jd_only":
-            try:
-                coding_data = await generate_coding_questions_from_jd_internal(body.jd_text, str(i_id), db, current_user)
-                if not isinstance(coding_data, list):
-                    coding_data = []
-                print(f"--- [generate-questions] AI generated {len(coding_data)} coding problems (jd_only) ---")
-            except Exception as cqe:
-                print(f"[WARN] Coding question generation from JD failed: {cqe}")
+        if mode in ["coding_only", "hybrid"]:
+            # If user already uploaded coding questions from a file or created them manually, reuse them
+            c_res = await db.execute(select(CodingQuestion).where(CodingQuestion.interview_id == i_id))
+            existing_coding = c_res.scalars().all()
+            if existing_coding and len(existing_coding) > 0 and mode != "coding_only":
                 coding_data = []
+                for cq in existing_coding:
+                    tc_res = await db.execute(select(CodingTestCase).where(CodingTestCase.question_id == cq.id))
+                    test_cases = tc_res.scalars().all()
+                    coding_data.append({
+                        "id": str(cq.id),
+                        "title": cq.title,
+                        "question_text": cq.title,
+                        "description": cq.description,
+                        "difficulty": cq.difficulty,
+                        "constraints": cq.constraints or "",
+                        "starter_code": cq.starter_code or {},
+                        "type": "coding",
+                        "question_type": "coding",
+                        "test_cases": [{"input": tc.input, "expected_output": tc.expected_output} for tc in test_cases],
+                        "selected": cq.selected if cq.selected is not None else True
+                    })
+                print(f"--- [generate-questions] Reusing {len(coding_data)} existing coding problems ({mode}) ---")
+            elif existing_coding and len(existing_coding) > 0 and mode == "coding_only" and (not body.jd_text or not body.jd_text.strip()):
+                coding_data = []
+                for cq in existing_coding:
+                    tc_res = await db.execute(select(CodingTestCase).where(CodingTestCase.question_id == cq.id))
+                    test_cases = tc_res.scalars().all()
+                    coding_data.append({
+                        "id": str(cq.id),
+                        "title": cq.title,
+                        "question_text": cq.title,
+                        "description": cq.description,
+                        "difficulty": cq.difficulty,
+                        "constraints": cq.constraints or "",
+                        "starter_code": cq.starter_code or {},
+                        "type": "coding",
+                        "question_type": "coding",
+                        "test_cases": [{"input": tc.input, "expected_output": tc.expected_output} for tc in test_cases],
+                        "selected": cq.selected if cq.selected is not None else True
+                    })
+                print(f"--- [generate-questions] Reusing {len(coding_data)} existing coding problems ({mode}) ---")
+            else:
+                try:
+                    # Clear out prior coding questions if regenerating in coding_only mode
+                    if mode == "coding_only" and existing_coding:
+                        await db.execute(delete(CodingQuestion).where(CodingQuestion.interview_id == i_id))
+                        await db.flush()
+
+                    effective_jd = (body.jd_text or "").strip()
+                    if not effective_jd:
+                        effective_jd = getattr(interview, "job_role", "") or "Software Engineer"
+
+                    coding_data = await generate_coding_questions_from_jd_internal(
+                        jd_text=effective_jd,
+                        interview_id=str(i_id),
+                        db=db,
+                        current_user=current_user,
+                        hint=body.hint,
+                        count=body.count or 2
+                    )
+                    if not isinstance(coding_data, list):
+                        coding_data = []
+                    print(f"--- [generate-questions] AI generated {len(coding_data)} coding problems ({mode}) ---")
+                except Exception as cqe:
+                    print(f"[WARN] Coding question generation from JD failed: {cqe}")
+                    coding_data = []
+        elif mode == "jd_only":
+            # For technical/behavioral rounds (jd_only), do not generate coding questions
+            coding_data = []
         else:
             # Fetch existing uploaded coding questions for this interview
             c_res = await db.execute(select(CodingQuestion).where(CodingQuestion.interview_id == i_id))
@@ -2043,15 +2120,9 @@ async def score_answers_endpoint(
         total_t = sum(c.get("total_tests", 0) for c in code_info)
         c_score = int((float(total_p) / float(total_t) * 100.0)) if total_t > 0 else 0
 
-        # Algorithmic complexity check
+        # When all test cases pass (100% test pass rate), candidate has earned full functional score.
+        # Do not arbitrarily dock 20% penalty on correct solutions.
         complexity_deduction = 0
-        for c in code_info:
-            ca = CodingEvaluator.analyze_complexity(c.get("code_snippet") or "", c.get("language") or "python")
-            if ca.get("is_suboptimal"):
-                complexity_deduction = max(complexity_deduction, ca.get("penalty_percentage", 20))
-
-        if complexity_deduction > 0 and c_score > 75:
-            c_score = max(50, c_score - complexity_deduction)
 
         rec = "strongly_recommend" if c_score >= 82 and integrity_metrics["warning_count"] < 2 else ("recommend" if c_score >= 68 else ("maybe" if c_score >= 48 else "not_recommend"))
         
@@ -2061,7 +2132,7 @@ async def score_answers_endpoint(
             "coding_score": c_score,
             "behavioral_score": None,
             "recommendation": rec,
-            "summary": f"Completed coding assessment: {total_p} of {total_t} test cases passed ({c_score}%). Complexity penalty: -{complexity_deduction}%.",
+            "summary": f"Completed coding assessment: {total_p} of {total_t} test cases passed ({c_score}%).",
             "per_question": [],
             "categories": {
                 "technical_knowledge": c_score,
@@ -2080,7 +2151,6 @@ async def score_answers_endpoint(
             },
             "strengths": ["All automated unit tests passed" if c_score >= 90 else "Coding problem submitted"],
             "weaknesses": [
-                "Algorithmic efficiency (O(N^2) or brute-force pattern)" if complexity_deduction > 0 else "Review edge cases",
                 f"Proctoring alerts logged: {integrity_metrics['warning_count']}" if integrity_metrics["warning_count"] > 0 else "None identified"
             ],
         }

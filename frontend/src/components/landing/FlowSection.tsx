@@ -20,11 +20,11 @@ export function FlowSection() {
           viewport={{ once: true }}
           className="text-center mb-16"
         >
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">
-            End-to-End <span className="gradient-text">Interview Flow</span>
+          <h2 className="text-3xl md:text-4xl font-bold tracking-tight mb-3 text-foreground">
+            End-to-End Interview Execution
           </h2>
-          <p className="text-muted-foreground max-w-lg mx-auto">
-            From configuration to hiring decision — fully automated.
+          <p className="text-sm text-muted-foreground max-w-lg mx-auto">
+            From job description calibration to audited hiring decisions — fully structured.
           </p>
         </motion.div>
 

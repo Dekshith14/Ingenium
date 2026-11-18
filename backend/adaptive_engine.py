@@ -608,7 +608,11 @@ async def execute_adaptive_turn(
     # Re-initialize if round changed or fresh session
     if state_dict.get("round") != round_clean or "history" not in state_dict:
         required_skills = await extract_required_skills(jd_text, job_role, round_clean)
-        target_count = max(3, min(len(pool_questions) if pool_questions else 5, 6))
+        # If recruiter selected specific questions, respect the exact count (even if 1 question)
+        if pool_questions and len(pool_questions) > 0:
+            target_count = len(pool_questions)
+        else:
+            target_count = 3
 
         # Check for recruiter-configured follow-up limit in existing_memory
         configured_max_fu = state_dict.get("max_follow_ups")

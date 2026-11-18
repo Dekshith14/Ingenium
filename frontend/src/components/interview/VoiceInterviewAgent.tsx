@@ -53,46 +53,18 @@ interface Props {
 
 function AIOrb({ speaking, listening, thinking }: { speaking: boolean; listening: boolean; thinking: boolean }) {
   return (
-    <div className="relative flex items-center justify-center w-52 h-52">
-      <AnimatePresence>
-        {speaking && [1, 2, 3].map(i => (
-          <motion.div key={i} className="absolute rounded-full border border-cyan-400/25"
-            initial={{ width: 200, height: 200, opacity: 0.5 }}
-            animate={{ width: 200 + i * 55, height: 200 + i * 55, opacity: 0 }}
-            transition={{ duration: 1.8, repeat: Infinity, delay: i * 0.38, ease: "easeOut" }}
-          />
-        ))}
-        {listening && [1, 2].map(i => (
-          <motion.div key={`l${i}`} className="absolute rounded-full border border-emerald-400/35"
-            initial={{ width: 200, height: 200, opacity: 0.4 }}
-            animate={{ width: 200 + i * 45, height: 200 + i * 45, opacity: 0 }}
-            transition={{ duration: 1.3, repeat: Infinity, delay: i * 0.28, ease: "easeOut" }}
-          />
-        ))}
-      </AnimatePresence>
-
-      <motion.div
-        className="relative w-44 h-44 rounded-full flex items-center justify-center overflow-hidden shadow-2xl"
-        animate={{
-          boxShadow: speaking
-            ? ["0 0 40px rgba(34,211,238,0.35)", "0 0 90px rgba(34,211,238,0.6)", "0 0 40px rgba(34,211,238,0.35)"]
-            : listening
-            ? ["0 0 30px rgba(52,211,153,0.3)", "0 0 65px rgba(52,211,153,0.5)", "0 0 30px rgba(52,211,153,0.3)"]
-            : ["0 0 15px rgba(99,102,241,0.15)", "0 0 25px rgba(99,102,241,0.2)", "0 0 15px rgba(99,102,241,0.15)"],
-        }}
-        transition={{ duration: 2, repeat: Infinity }}
+    <div className="relative flex items-center justify-center w-48 h-48">
+      {/* Calm, structured telemetry visualizer */}
+      <div
+        className="relative w-40 h-40 rounded-full flex items-center justify-center overflow-hidden border border-border/80 bg-card/90 shadow-xs"
       >
-        <div className={`absolute inset-0 transition-all duration-700 ${
-          speaking ? "bg-gradient-to-br from-cyan-900/80 to-blue-900/80"
-          : listening ? "bg-gradient-to-br from-emerald-900/80 to-teal-900/80"
-          : "bg-gradient-to-br from-slate-800/90 to-indigo-950/90"
-        }`} />
-
         {/* Speaking waveform */}
         {speaking && (
-          <div className="relative flex items-center gap-[3px] h-16">
-            {[3,7,5,10,6,9,4,8,5,7,3,6,4].map((h, i) => (
-              <motion.div key={i} className="w-[5px] rounded-full bg-cyan-300"
+          <div className="relative flex items-center gap-[4px] h-14">
+            {[3, 6, 4, 9, 5, 8, 4, 7, 5, 6, 3].map((h, i) => (
+              <motion.div
+                key={i}
+                className="w-[4px] rounded-full bg-primary"
                 animate={{ scaleY: [0.3, 1, 0.3] }}
                 style={{ height: `${h * 4}px`, transformOrigin: "center" }}
                 transition={{ duration: 0.45 + i * 0.04, repeat: Infinity, ease: "easeInOut", delay: i * 0.03 }}
@@ -102,9 +74,11 @@ function AIOrb({ speaking, listening, thinking }: { speaking: boolean; listening
         )}
         {/* Listening waveform */}
         {!speaking && listening && (
-          <div className="relative flex items-center gap-1 h-16">
-            {[4,6,9,11,6,4].map((h, i) => (
-              <motion.div key={i} className="w-[7px] rounded-full bg-emerald-400"
+          <div className="relative flex items-center gap-1.5 h-14">
+            {[4, 6, 8, 10, 6, 4].map((h, i) => (
+              <motion.div
+                key={i}
+                className="w-[5px] rounded-full bg-emerald-400"
                 animate={{ scaleY: [0.2, 1, 0.2] }}
                 style={{ height: `${h * 4}px`, transformOrigin: "center" }}
                 transition={{ duration: 0.38 + i * 0.07, repeat: Infinity, ease: "easeInOut", delay: i * 0.06 }}
@@ -115,19 +89,23 @@ function AIOrb({ speaking, listening, thinking }: { speaking: boolean; listening
         {/* Thinking dots */}
         {thinking && !speaking && !listening && (
           <div className="flex gap-2 items-center">
-            {[0, 1, 2].map(i => (
-              <motion.div key={i} className="w-3 h-3 rounded-full bg-indigo-400"
-                animate={{ y: [0, -10, 0], opacity: [0.4, 1, 0.4] }}
+            {[0, 1, 2].map((i) => (
+              <motion.div
+                key={i}
+                className="w-2.5 h-2.5 rounded-full bg-primary/70"
+                animate={{ y: [0, -6, 0], opacity: [0.4, 1, 0.4] }}
                 transition={{ duration: 0.75, repeat: Infinity, delay: i * 0.18 }}
               />
             ))}
           </div>
         )}
-        {/* Idle */}
+        {/* Idle state */}
         {!speaking && !listening && !thinking && (
-          <span className="text-3xl font-black text-white/20 select-none tracking-wider">AI</span>
+          <div className="flex flex-col items-center gap-1 text-muted-foreground select-none">
+            <span className="text-xs font-mono font-semibold tracking-wider uppercase">Active Session</span>
+          </div>
         )}
-      </motion.div>
+      </div>
     </div>
   );
 }
@@ -519,39 +497,35 @@ export default function VoiceInterviewAgent({
   const fCount = meta?.follow_up_count ?? 0;
   const isTech = currentRound === "technical";
   const roundLabel = isTech ? "Technical Round" : "Behavioral Round";
-  const accentColor = isTech ? "text-cyan-400" : "text-emerald-400";
-  const cardGradient = isTech
-    ? "from-cyan-950/60 to-blue-950/60 border-cyan-500/15"
-    : "from-emerald-950/60 to-teal-950/60 border-emerald-500/15";
+  const accentColor = "text-primary";
+  const cardGradient = "bg-card/90 border-border/80";
 
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen flex flex-col select-none" style={{
-      background: "radial-gradient(ellipse at 20% 50%, rgba(30,27,75,0.9) 0%, rgba(2,2,10,1) 55%, rgba(10,20,35,1) 100%)"
-    }}>
+    <div className="min-h-screen flex flex-col select-none bg-background text-foreground">
 
       {/* ── Top bar ── */}
 
-      <div className="flex items-center justify-between px-8 py-4 border-b border-white/[0.06]">
+      <div className="flex items-center justify-between px-6 sm:px-8 py-3.5 border-b border-border/70 bg-card/50 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-[11px] font-bold uppercase tracking-[0.25em] text-white/40">Live Interview</span>
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">Live Assessment</span>
         </div>
 
-        <div className={`flex items-center gap-2 text-xs font-semibold ${accentColor}`}>
-          <span className={`w-1.5 h-1.5 rounded-full ${isTech ? "bg-cyan-400" : "bg-emerald-400"}`} />
+        <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+          <span className="w-1.5 h-1.5 rounded-full bg-primary" />
           {roundLabel}
         </div>
 
         <div className="flex items-center gap-3 sm:gap-4">
           {remainingSeconds !== null && (
-            <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium tabular-nums border transition-all ${
+            <div className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono font-medium tabular-nums border transition-all ${
               remainingSeconds < 300
-                ? "bg-rose-500/15 border-rose-500/40 text-rose-300 animate-pulse"
-                : "bg-white/5 border-white/10 text-white/70"
+                ? "bg-destructive/10 border-destructive/30 text-destructive"
+                : "bg-muted/40 border-border/70 text-foreground/80"
             }`}>
-              <Clock className={`h-3.5 w-3.5 ${remainingSeconds < 300 ? "text-rose-400" : "text-primary"}`} />
+              <Clock className={`h-3.5 w-3.5 ${remainingSeconds < 300 ? "text-destructive" : "text-muted-foreground"}`} />
               <span>
                 {Math.floor(remainingSeconds / 60)}:
                 {String(remainingSeconds % 60).padStart(2, "0")}
@@ -559,12 +533,12 @@ export default function VoiceInterviewAgent({
             </div>
           )}
 
-          <div className="text-[11px] text-white/40 font-mono tabular-nums hidden sm:block">
+          <div className="text-[11px] text-muted-foreground font-mono tabular-nums hidden sm:block">
             {meta
               ? `${Math.min(qIdx + 1, totalQs)} / ${totalQs}`
               : "—"
             }
-            {fCount > 0 && <span className="ml-2 text-amber-400/80">follow-up {fCount}</span>}
+            {fCount > 0 && <span className="ml-2 text-primary">probe {fCount}</span>}
           </div>
 
           <button
@@ -575,7 +549,7 @@ export default function VoiceInterviewAgent({
                 onComplete();
               }
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold transition-all shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 text-xs font-medium transition-all"
             title="Finish and submit assessment"
           >
             <PhoneOff className="h-3.5 w-3.5" /> End Interview
@@ -591,17 +565,17 @@ export default function VoiceInterviewAgent({
           <AIOrb speaking={isSpeaking} listening={isListening} thinking={isThinking} />
 
           <div className="text-center min-h-[40px] flex flex-col items-center justify-center gap-1">
-            <p className="text-sm font-medium text-white/60 tracking-wide">
-              {isSpeaking   ? "Xevyte AI is speaking..."
+            <p className="text-sm font-medium text-muted-foreground tracking-wide">
+              {isSpeaking   ? "Interviewer is speaking..."
               : isListening ? "Listening to your response..."
               : isThinking  ? "Analyzing..."
-              : stage === "intro" ? "Starting your interview..."
+              : stage === "intro" ? "Preparing session..."
               : "Your turn — tap to answer"}
             </p>
             {isSpeaking && (
               <button onClick={stopSpeaking}
-                className="text-[11px] text-white/20 hover:text-white/45 transition-colors flex items-center gap-1">
-                <VolumeX className="h-3 w-3" /> skip
+                className="text-[11px] text-muted-foreground/60 hover:text-foreground transition-colors flex items-center gap-1">
+                <VolumeX className="h-3 w-3" /> Skip
               </button>
             )}
           </div>
@@ -616,68 +590,59 @@ export default function VoiceInterviewAgent({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.38 }}
-              className={`w-full max-w-2xl rounded-2xl border bg-gradient-to-br backdrop-blur-sm p-6 ${cardGradient}`}
+              className={`w-full max-w-2xl rounded-xl border p-6 bg-card border-border/80 shadow-sm`}
             >
               <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
-                  <p className={`text-[10px] font-bold uppercase tracking-[0.22em] ${accentColor}`}>
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
                     {fCount > 0
-                      ? "🔍 Follow-up"
+                      ? "Follow-up question"
                       : stage === "intro"
-                      ? "👋 Introduction"
+                      ? "Introduction"
                       : stage === "closing"
-                      ? "🎉 Thank you"
-                      : isTech ? "💡 Technical Question" : "🧠 Behavioral Question"}
+                      ? "Summary"
+                      : isTech ? "Technical question" : "Behavioral question"}
                   </p>
                   {meta?.current_difficulty && stage !== "intro" && stage !== "closing" && (
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${
-                      meta.current_difficulty === "hard"
-                        ? "bg-rose-500/15 border-rose-500/30 text-rose-300"
-                        : meta.current_difficulty === "easy"
-                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
-                        : "bg-amber-500/15 border-amber-500/30 text-amber-300"
-                    }`}>
-                      L{meta.difficulty_level ?? 3} · {meta.current_difficulty}
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider border border-border/70 bg-muted/40 text-muted-foreground">
+                      Level {meta.difficulty_level ?? 3} · {meta.current_difficulty}
                     </span>
                   )}
                   {meta?.focusing_on && stage !== "intro" && stage !== "closing" && (
-                    <span className="text-[9px] text-white/50 bg-white/5 px-2 py-0.5 rounded-full border border-white/10 hidden sm:inline-block truncate max-w-[150px]">
-                      🎯 {meta.focusing_on}
+                    <span className="text-[10px] text-muted-foreground bg-muted/40 px-2 py-0.5 rounded border border-border/50 hidden sm:inline-block truncate max-w-[180px]">
+                      {meta.focusing_on}
                     </span>
                   )}
                 </div>
-                {/* If audio is not yet unlocked, show a pulsing ▶ Start Voice button.
-                    It MUST be a direct click handler — Chrome's autoplay policy
-                    only allows speechSynthesis inside a user gesture call stack. */}
+                {/* Audio unlock / replay */}
                 {!audioUnlocked ? (
                   <button
                     onClick={unlockAndSpeak}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 border border-cyan-500/40 text-[11px] font-semibold transition-all animate-pulse"
-                    title="Click once to enable AI voice — required by browser security policy"
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-primary text-primary-foreground text-xs font-semibold transition-all"
+                    title="Click once to enable audio"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
-                    <span>▶ Start Voice</span>
+                    <span>Enable audio</span>
                   </button>
                 ) : (
                   <button
                     onClick={() => speakInternal(lastAI.content)}
                     disabled={isSpeaking}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 text-[11px] font-medium transition-all disabled:opacity-40"
-                    title="Replay AI Voice"
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60 text-xs font-medium transition-all disabled:opacity-40"
+                    title="Replay audio"
                   >
                     <Volume2 className="h-3.5 w-3.5 text-primary" />
-                    <span>{isSpeaking ? "Speaking..." : "Listen / Replay"}</span>
+                    <span>{isSpeaking ? "Speaking..." : "Replay"}</span>
                   </button>
                 )}
               </div>
-              <p className="text-white/88 text-[17px] leading-relaxed font-light">
+              <p className="text-foreground text-[16px] leading-relaxed font-normal">
                 "{lastAI.content}"
               </p>
               {meta?.selection_reason && stage !== "intro" && stage !== "closing" && (
-                <div className="mt-3 pt-2.5 border-t border-white/[0.08] flex items-start gap-1.5 text-[11px] text-white/50">
-                  <Sparkles className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-                  <span className="leading-snug italic font-normal">
-                    <strong className="text-white/70 not-italic font-medium">Adaptive Engine:</strong> {meta.selection_reason}
+                <div className="mt-3 pt-2.5 border-t border-border/50 flex items-start gap-1.5 text-xs text-muted-foreground">
+                  <span className="leading-snug">
+                    <strong className="text-foreground font-medium">Evaluation context:</strong> {meta.selection_reason}
                   </span>
                 </div>
               )}
@@ -685,8 +650,7 @@ export default function VoiceInterviewAgent({
           </AnimatePresence>
         )}
 
-        {/* Live transcript — fully editable so candidate can fix STT errors */}
-        {/* Live response box — ALWAYS fully editable so candidate can fix STT errors or type directly */}
+        {/* Live response box */}
         <AnimatePresence>
           {(isListening || transcript || showTextInput || isManualEditing) && (
             <motion.div
@@ -694,37 +658,23 @@ export default function VoiceInterviewAgent({
               animate={{ opacity: 1, height: "auto", y: 0 }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.25 }}
-              className={`w-full max-w-2xl rounded-xl border p-5 transition-all shadow-xl backdrop-blur-md ${
-                isListening
-                  ? "border-emerald-500/30 bg-emerald-950/25 shadow-emerald-500/5 ring-1 ring-emerald-500/20"
-                  : "border-primary/30 bg-secondary/30 shadow-primary/5 ring-1 ring-primary/20"
-              }`}
+              className="w-full max-w-2xl rounded-xl border border-border/80 bg-card p-5 transition-all shadow-sm"
             >
-              <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-white/[0.08]">
+              <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-border/50">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-[0.15em] text-emerald-400 flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                     {isListening ? (
                       <>
-                        <Mic className="h-3.5 w-3.5 animate-pulse text-emerald-400" />
-                        Speaking / STT Active
+                        <Mic className="h-3.5 w-3.5 text-primary" />
+                        Recording response
                       </>
                     ) : (
                       <>
-                        <Edit3 className="h-3.5 w-3.5 text-cyan-400" />
-                        Your Response (Editable)
+                        <Edit3 className="h-3.5 w-3.5 text-foreground/70" />
+                        Your response
                       </>
                     )}
                   </span>
-                  {isListening && (
-                    <span className="flex items-center gap-1 text-[10px] text-emerald-300/80 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full animate-pulse">
-                      ● Recording live
-                    </span>
-                  )}
-                  {!isListening && transcript && (
-                    <span className="text-[10px] text-cyan-300/80 bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 rounded-full">
-                      ✏️ Edit anytime before submitting
-                    </span>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -732,29 +682,29 @@ export default function VoiceInterviewAgent({
                     <button
                       type="button"
                       onClick={pauseListening}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/15 text-white/80 hover:text-white text-[11px] font-medium transition-colors border border-white/10"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-muted hover:bg-muted/80 text-foreground text-xs font-medium transition-colors border border-border/60"
                       title="Pause microphone to edit or type text"
                     >
                       <Pause className="h-3 w-3" />
-                      <span>Pause to Edit</span>
+                      <span>Pause to edit</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={resumeListening}
                       disabled={isSpeaking || isThinking}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[11px] font-medium transition-colors border border-emerald-500/30 disabled:opacity-40"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-muted hover:bg-muted/80 text-foreground text-xs font-medium transition-colors border border-border/60 disabled:opacity-40"
                       title="Continue speaking using microphone"
                     >
                       <Mic className="h-3 w-3" />
-                      <span>{transcript ? "Speak More" : "Use Mic"}</span>
+                      <span>{transcript ? "Resume speaking" : "Use microphone"}</span>
                     </button>
                   )}
                   {transcript && (
                     <button
                       type="button"
                       onClick={() => setTranscript("")}
-                      className="text-white/40 hover:text-rose-400 transition-colors p-1"
+                      className="text-muted-foreground hover:text-destructive transition-colors p-1"
                       title="Clear text"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -773,21 +723,18 @@ export default function VoiceInterviewAgent({
                   rows={4}
                   placeholder={
                     isListening
-                      ? "Listening to your voice... (Click here to pause mic and type/edit anytime)"
-                      : "Type or edit your response here... Fix STT errors or add details before submitting."
+                      ? "Listening to your voice... (Click here to pause and edit text)"
+                      : "Type or edit your response here before submitting..."
                   }
-                  className="w-full bg-black/20 rounded-lg p-3 text-white/95 text-base leading-relaxed resize-none outline-none border border-white/10 focus:border-primary/50 focus:ring-1 focus:ring-primary/40 placeholder:text-white/30 placeholder:italic transition-all duration-200"
+                  className="w-full bg-secondary/30 rounded-lg p-3 text-foreground text-sm leading-relaxed resize-none outline-none border border-border/70 focus:border-primary/60 focus:ring-1 focus:ring-primary/40 placeholder:text-muted-foreground transition-all duration-200"
                 />
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-white/40 mt-2">
-                <p className="flex items-center gap-1">
-                  <span>💡</span>
-                  <span>
-                    STT misheard something? Click inside the box to fix typos or type your answer directly.
-                  </span>
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-2">
+                <p>
+                  You can edit the transcript or type your response directly before submitting.
                 </p>
-                <span className="font-mono text-white/30">
+                <span className="font-mono">
                   {transcript.trim().split(/\s+/).filter(Boolean).length} words
                 </span>
               </div>
@@ -797,8 +744,8 @@ export default function VoiceInterviewAgent({
 
         {/* Previous answer faint echo */}
         {lastUser && !isListening && !transcript && !showTextInput && stage === "interviewing" && (
-          <p className="text-white/12 text-[12px] text-center max-w-xl italic line-clamp-1 px-4">
-            You said: "{lastUser.content}"
+          <p className="text-muted-foreground/60 text-xs text-center max-w-xl italic line-clamp-1 px-4">
+            Previous response: "{lastUser.content}"
           </p>
         )}
       </div>
@@ -813,12 +760,11 @@ export default function VoiceInterviewAgent({
             <motion.button
               onClick={submitAnswer}
               disabled={!transcript.trim() || isThinking}
-              whileHover={transcript.trim() && !isThinking ? { scale: 1.03 } : {}}
-              whileTap={transcript.trim() && !isThinking ? { scale: 0.97 } : {}}
-              className={`flex items-center gap-2.5 px-8 py-3.5 rounded-full text-sm font-semibold tracking-wide transition-all shadow-2xl ${
+              whileTap={transcript.trim() && !isThinking ? { scale: 0.98 } : {}}
+              className={`flex items-center gap-2 px-6 py-2.5 rounded-lg text-xs font-semibold tracking-wide transition-all ${
                 transcript.trim() && !isThinking
-                  ? "bg-gradient-to-r from-emerald-500 to-teal-600 text-white border border-emerald-400/40 shadow-emerald-500/25 hover:brightness-110"
-                  : "bg-white/5 text-white/20 border border-white/8 cursor-not-allowed"
+                  ? "bg-primary text-primary-foreground hover:brightness-105 shadow-sm"
+                  : "bg-muted text-muted-foreground border border-border/50 cursor-not-allowed"
               }`}
             >
               <CheckCircle2 className="h-4 w-4" />
@@ -829,29 +775,29 @@ export default function VoiceInterviewAgent({
             {isListening ? (
               <motion.button
                 onClick={pauseListening}
-                whileTap={{ scale: 0.97 }}
-                className="flex items-center gap-2 px-5 py-3.5 rounded-full bg-white/10 hover:bg-white/15 text-white border border-white/15 text-xs font-medium transition-colors shadow-lg"
+                whileTap={{ scale: 0.98 }}
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-secondary text-secondary-foreground border border-border/70 text-xs font-medium hover:bg-secondary/80 transition-colors"
               >
                 <Pause className="h-3.5 w-3.5" />
-                <span>Pause Mic & Edit</span>
+                <span>Pause to edit</span>
               </motion.button>
             ) : (
               <motion.button
                 onClick={resumeListening}
                 disabled={isSpeaking || isThinking}
-                whileTap={{ scale: 0.97 }}
-                className="flex items-center gap-2 px-5 py-3.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition-colors disabled:opacity-40"
+                whileTap={{ scale: 0.98 }}
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-secondary text-secondary-foreground border border-border/70 text-xs font-medium hover:bg-secondary/80 transition-colors disabled:opacity-40"
               >
                 <Mic className="h-3.5 w-3.5" />
-                <span>{transcript ? "Speak More" : "Use Voice"}</span>
+                <span>{transcript ? "Resume speaking" : "Use voice"}</span>
               </motion.button>
             )}
 
             {/* Cancel / Reset */}
             <motion.button
               onClick={cancelResponse}
-              whileTap={{ scale: 0.97 }}
-              className="flex items-center gap-1.5 px-5 py-3.5 rounded-full text-white/40 hover:text-white/70 border border-white/10 text-xs transition-colors"
+              whileTap={{ scale: 0.98 }}
+              className="flex items-center gap-1 px-4 py-2.5 rounded-lg text-muted-foreground hover:text-foreground border border-border/60 text-xs transition-colors"
             >
               <MicOff className="h-3.5 w-3.5" />
               <span>Cancel</span>
@@ -862,66 +808,51 @@ export default function VoiceInterviewAgent({
             <motion.button
               onClick={startListening}
               disabled={isSpeaking || isThinking}
-              whileHover={isSpeaking || isThinking ? {} : { scale: 1.04 }}
-              whileTap={isSpeaking || isThinking ? {} : { scale: 0.96 }}
-              className={`flex items-center gap-3 px-10 py-3.5 rounded-full text-sm font-semibold tracking-wide transition-all duration-200 shadow-2xl ${
+              whileTap={isSpeaking || isThinking ? {} : { scale: 0.98 }}
+              className={`flex items-center gap-2 px-6 py-2.5 rounded-lg text-xs font-semibold tracking-wide transition-all shadow-sm ${
                 isSpeaking || isThinking
-                  ? "bg-white/5 text-white/18 border border-white/8 cursor-not-allowed"
-                  : `bg-gradient-to-r ${
-                      isTech
-                        ? "from-cyan-500 to-blue-600 shadow-cyan-500/20 border-cyan-400/25"
-                        : "from-emerald-500 to-teal-600 shadow-emerald-500/20 border-emerald-400/25"
-                    } text-white border hover:brightness-110`
+                  ? "bg-muted text-muted-foreground border border-border/50 cursor-not-allowed"
+                  : "bg-primary text-primary-foreground hover:brightness-105"
               }`}
             >
               <Mic className="h-4 w-4" />
               <span>
                 {isThinking
-                  ? "AI is thinking..."
+                  ? "Analyzing response..."
                   : isSpeaking
-                  ? "AI is speaking..."
-                  : "Tap to Speak Answer"}
+                  ? "Interviewer is speaking..."
+                  : "Speak Answer"}
               </span>
             </motion.button>
 
             <motion.button
               onClick={handleStartTyping}
               disabled={isSpeaking || isThinking}
-              whileHover={isSpeaking || isThinking ? {} : { scale: 1.02 }}
               whileTap={isSpeaking || isThinking ? {} : { scale: 0.98 }}
-              className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 text-xs font-medium transition-all disabled:opacity-40"
+              className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border/70 text-xs font-medium transition-all disabled:opacity-40"
             >
-              <Keyboard className="h-3.5 w-3.5 text-cyan-400" />
-              <span>Type Answer Instead</span>
+              <Keyboard className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Type answer instead</span>
             </motion.button>
           </div>
         )}
 
         {/* Progress dots */}
         {meta && stage === "interviewing" && totalQs > 0 && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {Array.from({ length: totalQs }, (_, i) => (
-              <motion.div
+              <div
                 key={i}
-                animate={{
-                  width: i === qIdx ? 28 : i < qIdx ? 20 : 14,
-                  opacity: i < qIdx ? 0.8 : i === qIdx ? 1 : 0.2,
-                }}
-                transition={{ duration: 0.4 }}
-                className={`h-1.5 rounded-full ${
-                  i < qIdx ? "bg-emerald-400"
-                  : i === qIdx ? (isTech ? "bg-cyan-400" : "bg-emerald-400")
-                  : "bg-white/20"
+                className={`h-1.5 rounded-full transition-all ${
+                  i === qIdx ? "w-6 bg-primary" : i < qIdx ? "w-4 bg-primary/40" : "w-3 bg-muted"
                 }`}
               />
             ))}
           </div>
         )}
 
-        <p className="text-[10px] text-white/12 uppercase tracking-[0.2em]">
-          {isListening
-            ? "Speak clearly · tap Submit Answer when done"
-            : "Xevyte AI Interview Platform"}
+        <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground/60">
+          IntelliHire Assessment Platform
         </p>
       </div>
     </div>

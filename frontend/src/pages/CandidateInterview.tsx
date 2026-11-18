@@ -21,6 +21,7 @@ import { useProctoringEngine } from "@/hooks/useProctoringEngine";
 import { PreInterviewCheck } from "@/components/interview/PreInterviewCheck";
 import { ProctoringOverlay } from "@/components/interview/ProctoringOverlay";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { NetworkStatusBanner } from "@/components/interview/NetworkStatusBanner";
 
 const typeIcons: Record<string, any> = {
   technical: Lightbulb,
@@ -307,12 +308,39 @@ export default function CandidateInterview() {
         setShowStart(true);
       }
 
-      if (data.current_round === "coding" || data.status === "in_progress") {
-        const cqs = await getCodingQuestionsByInterview(data.id);
-        setCodingQuestions(cqs);
-      }
+      const cqs = await getCodingQuestionsByInterview(data.id);
+      setCodingQuestions(cqs || []);
 
       const qs = await getCandidateQuestions(token!);
+
+      // Determine initial round if current_round is out of sync or default
+      const hasTech = (qs || []).some((q: Question) => q.question_type === "technical");
+      const hasBehav = (qs || []).some((q: Question) => q.question_type === "behavioral");
+      const hasCoding = (cqs && cqs.length > 0) || (qs || []).some((q: Question) => q.question_type === "coding");
+
+      if (data.current_round === "technical" && !hasTech) {
+        if (hasBehav) {
+          data.current_round = "behavioral";
+        } else if (hasCoding) {
+          data.current_round = "coding";
+        }
+      } else if (data.current_round === "behavioral" && !hasBehav) {
+        if (hasCoding) {
+          data.current_round = "coding";
+        } else if (hasTech) {
+          data.current_round = "technical";
+        }
+      }
+
+      if (data.status === "in_progress") {
+        if (data.current_round === "coding") {
+          setIsCodingRound(true);
+          setUseVoiceAgent(false);
+        } else {
+          setUseVoiceAgent(true);
+          setIsCodingRound(false);
+        }
+      }
 
       // Sort by type: technical → behavioral
       // This ensures phases align with question types
@@ -399,6 +427,11 @@ export default function CandidateInterview() {
 
   // Auto-boot proctoring if session is active and interview is in progress
   useEffect(() => {
+    if (submitted) {
+      proctoring.stopProctoring();
+      setLastWarningEvent(null);
+      return;
+    }
     if (isProctoringActive && proctoringSessionId && (useVoiceAgent || isCodingRound || !showDetails && !showStart && !showSystemCheck && !submitted)) {
       proctoring.startProctoring();
     }
@@ -441,7 +474,13 @@ export default function CandidateInterview() {
       } catch (_) {}
 
       setShowSystemCheck(false);
-      setUseVoiceAgent(true); // Launch the AI voice interview
+      if (interview.current_round === "coding") {
+        setIsCodingRound(true);
+        setUseVoiceAgent(false);
+      } else {
+        setUseVoiceAgent(true); // Launch the AI voice interview
+        setIsCodingRound(false);
+      }
 
       // Boot proctoring engine listeners
       if (isProctoringActive) {
@@ -571,7 +610,14 @@ export default function CandidateInterview() {
   const handleSubmitInterview = async (overrideId?: string, isAutoSubmit?: boolean) => {
     if (!token) return;
     const targetId = overrideId || interview?.id;
-    const auto = Boolean(isAutoSubmit || (remainingSeconds !== null && remainingSeconds <= 1));
+    // Only treat as auto-submit when explicitly flagged (timer expiry or proctoring termination).
+    // Never infer from remainingSeconds == 0 — the candidate may click Submit right as time expires.
+    const auto = Boolean(isAutoSubmit);
+
+    stopSpeaking();
+    stopListening();
+    proctoring.stopProctoring();
+    setLastWarningEvent(null);
 
     // Save current answer first
     if (currentQ) {
@@ -745,6 +791,7 @@ export default function CandidateInterview() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
+        <NetworkStatusBanner />
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
@@ -815,53 +862,45 @@ export default function CandidateInterview() {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4">
         <motion.div
-          initial={{ opacity: 0, scale: 0.9 }}
+          initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           className="text-center space-y-6 max-w-md w-full"
         >
-          <div className="h-20 w-20 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto mb-2">
-            <CheckCircle2 className="h-10 w-10 text-emerald-400" />
+          <div className="h-14 w-14 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto mb-2 text-primary">
+            <CheckCircle2 className="h-7 w-7" />
           </div>
           <div className="space-y-2">
-            <h2 className="text-3xl font-bold tracking-tight">Interview Completed!</h2>
-            <p className="text-muted-foreground italic">"Quality is not an act, it is a habit."</p>
-            <p className="text-sm text-muted-foreground px-4">
-              Thank you for your time, <span className="text-foreground font-semibold">{candidateName}</span>.
-              Your responses have been securely submitted to our specialized hiring panel.
+            <h2 className="text-2xl font-bold tracking-tight text-foreground">Interview Submitted</h2>
+            <p className="text-xs text-muted-foreground px-4">
+              Thank you, <span className="text-foreground font-semibold">{candidateName || "Candidate"}</span>. Your session responses and code submissions have been recorded.
             </p>
           </div>
 
-          <div className="bg-secondary/30 rounded-2xl p-6 border border-border/50 text-left space-y-4 backdrop-blur-sm">
-            <h4 className="text-xs font-bold uppercase tracking-widest text-primary flex items-center gap-2">
-              <Clock className="h-3 w-3" />
-              What happens next?
+          <div className="bg-card rounded-xl p-5 border border-border/70 text-left space-y-3.5 shadow-sm">
+            <h4 className="text-xs font-semibold text-foreground flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+              Next steps
             </h4>
-            <ul className="text-sm space-y-4 text-muted-foreground">
-              <li className="flex gap-3">
-                <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center shrink-0 mt-0.5">
-                  <div className="h-1.5 w-1.5 rounded-full bg-primary" />
-                </div>
-                <span>Our engine is synthesizing your competency profile and technical insights.</span>
+            <ul className="text-xs space-y-3 text-muted-foreground">
+              <li className="flex gap-2.5">
+                <span className="font-mono text-foreground/50">1.</span>
+                <span>The system evaluates your answers, code test suites, and proctoring logs.</span>
               </li>
-              <li className="flex gap-3">
-                <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center shrink-0 mt-0.5">
-                  <div className="h-1.5 w-1.5 rounded-full bg-primary" />
-                </div>
-                <span>Hiring leads will review the generated evaluation alongside your session transcript.</span>
+              <li className="flex gap-2.5">
+                <span className="font-mono text-foreground/50">2.</span>
+                <span>The hiring team reviews your completed assessment report.</span>
               </li>
-              <li className="flex gap-3">
-                <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center shrink-0 mt-0.5">
-                  <div className="h-1.5 w-1.5 rounded-full bg-primary" />
-                </div>
-                <span>You will receive a formal update regarding your candidacy within 3-5 business days.</span>
+              <li className="flex gap-2.5">
+                <span className="font-mono text-foreground/50">3.</span>
+                <span>You will receive an update regarding your candidacy directly via email.</span>
               </li>
             </ul>
           </div>
 
-          <div className="pt-6 space-y-4">
-            <div className="h-px bg-border/50 w-full" />
-            <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-medium">
-              We appreciate your interest in joining the team.
+          <div className="pt-4 space-y-2">
+            <div className="h-px bg-border/60 w-full" />
+            <p className="text-[11px] font-mono text-muted-foreground/60 uppercase tracking-wider">
+              IntelliHire Assessment Platform
             </p>
           </div>
         </motion.div>
@@ -873,60 +912,71 @@ export default function CandidateInterview() {
   if (showDetails) {
     return (
       <div className="min-h-screen bg-background flex flex-col">
-        <div className="h-16 border-b border-border/50 bg-background/80 backdrop-blur-xl flex items-center px-4">
+        <NetworkStatusBanner />
+        <div className="h-16 border-b border-border/70 bg-background/90 backdrop-blur-xl flex items-center justify-between px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
-              <Brain className="h-5 w-5 text-primary" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 border border-primary/20 text-primary">
+              <Brain className="h-4 w-4" />
             </div>
-            <span className="text-lg font-bold tracking-tight text-foreground">InterviewAI</span>
+            <div className="flex flex-col">
+              <span className="text-sm font-black tracking-tight text-foreground leading-none">IntelliHire</span>
+              <span className="text-[9px] text-muted-foreground font-mono uppercase tracking-wider mt-0.5">Secure Candidate Assessment</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
           </div>
         </div>
-        <div className="flex-1 flex items-center justify-center px-4">
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-lg">
-            <div className="card-elevated rounded-2xl border border-border/50 p-8">
-              <div className="h-16 w-16 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto mb-6">
-                <Brain className="h-8 w-8 text-primary" />
+        <div className="flex-1 flex items-center justify-center px-4 py-12">
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
+            <div className="card-elevated rounded-2xl border border-border/70 p-6 sm:p-8 shadow-xl bg-card/95">
+              <div className="mb-6 text-center">
+                <span className="text-[10px] font-mono uppercase tracking-widest text-primary font-bold bg-primary/10 px-2 py-0.5 rounded border border-primary/20 inline-block mb-3">
+                  Identity Verification
+                </span>
+                <h2 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">Candidate Check-In</h2>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Target Role: <strong className="text-foreground">{interview.job_role === "From JD" ? "Software Engineer" : interview.job_role}</strong>
+                </p>
               </div>
-              <h2 className="text-2xl font-bold mb-2 text-center">Welcome, Candidate!</h2>
-              <p className="text-sm text-muted-foreground mb-6 text-center">Please enter your details before starting the assessment</p>
 
               <div className="space-y-4 mb-6">
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Full Name <span className="text-destructive">*</span></label>
+                  <label className="text-xs font-semibold text-foreground/90 mb-1.5 block">Full Legal Name <span className="text-destructive">*</span></label>
                   <input
                     type="text"
                     value={candidateName}
                     onChange={(e) => setCandidateName(e.target.value)}
-                    placeholder="Enter your full name"
-                    className="w-full h-10 rounded-xl bg-secondary border border-border/50 px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                    placeholder="e.g. Jane Doe"
+                    className="w-full h-10 rounded-lg bg-secondary/50 border border-border/70 px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60 font-medium"
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Email Address <span className="text-destructive">*</span></label>
+                  <label className="text-xs font-semibold text-foreground/90 mb-1.5 block">Email Address <span className="text-destructive">*</span></label>
                   <input
                     type="email"
                     value={candidateEmail}
                     onChange={(e) => setCandidateEmail(e.target.value)}
-                    placeholder="Enter your email address"
-                    className="w-full h-10 rounded-xl bg-secondary border border-border/50 px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                    placeholder="e.g. jane.doe@example.com"
+                    className="w-full h-10 rounded-lg bg-secondary/50 border border-border/70 px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60 font-medium"
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Years of Experience <span className="text-destructive">*</span></label>
+                  <label className="text-xs font-semibold text-foreground/90 mb-1.5 block">Relevant Experience <span className="text-destructive">*</span></label>
                   <input
                     type="text"
                     value={candidateExperience}
                     onChange={(e) => setCandidateExperience(e.target.value)}
-                    placeholder="e.g., 3 years in full-stack development"
-                    className="w-full h-10 rounded-xl bg-secondary border border-border/50 px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                    placeholder="e.g. 4 years in backend distributed systems"
+                    className="w-full h-10 rounded-lg bg-secondary/50 border border-border/70 px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60 font-medium"
                   />
                 </div>
               </div>
 
-              <Button variant="hero" className="w-full h-12" onClick={handleSaveDetails} disabled={savingDetails}>
-                {savingDetails ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                {savingDetails ? "Saving..." : "Continue to Assessment"}
-                <ArrowRight className="h-4 w-4 ml-1" />
+              <Button variant="hero" className="w-full h-11 text-xs font-bold gap-2 shadow-sm" onClick={handleSaveDetails} disabled={savingDetails}>
+                {savingDetails ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {savingDetails ? "Verifying..." : "Proceed to System Verification"}
+                <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </div>
           </motion.div>
@@ -946,30 +996,39 @@ export default function CandidateInterview() {
 
     return (
       <div className="min-h-screen bg-background flex flex-col">
-        <div className="h-16 border-b border-border/50 bg-background/80 backdrop-blur-xl flex items-center px-4">
+        <NetworkStatusBanner />
+        <div className="h-16 border-b border-border/70 bg-background/90 backdrop-blur-xl flex items-center justify-between px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
-              <Brain className="h-5 w-5 text-primary" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 border border-primary/20 text-primary">
+              <Brain className="h-4 w-4" />
             </div>
-            <span className="text-lg font-bold tracking-tight text-foreground">InterviewAI</span>
+            <div className="flex flex-col">
+              <span className="text-sm font-black tracking-tight text-foreground leading-none">IntelliHire</span>
+              <span className="text-[9px] text-muted-foreground font-mono uppercase tracking-wider mt-0.5">Assessment Overview</span>
+            </div>
           </div>
+          <ThemeToggle />
         </div>
-        <div className="flex-1 flex items-center justify-center px-4">
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-lg">
-            <div className="card-elevated rounded-2xl border border-border/50 p-8 text-center">
-              <div className="h-16 w-16 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto mb-6">
-                <Brain className="h-8 w-8 text-primary" />
+        <div className="flex-1 flex items-center justify-center px-4 py-12">
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-lg">
+            <div className="card-elevated rounded-2xl border border-border/70 p-6 sm:p-8 bg-card shadow-sm text-center">
+              <div className="h-12 w-12 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto mb-4 text-primary">
+                <Brain className="h-6 w-6" />
               </div>
-              <h2 className="text-2xl font-bold mb-2">Technical Assessment</h2>
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight mb-2 text-foreground">Assessment Overview</h2>
+              <p className="text-xs text-muted-foreground mb-6">
+                Please review the format and expectations before starting the session.
+              </p>
+
               {/* Interview Duration & Scheduled Slot Info */}
-              <div className="bg-primary/5 border border-primary/20 rounded-xl p-3.5 mb-4 text-left flex items-center justify-between">
+              <div className="bg-secondary/30 border border-border/70 rounded-xl p-3.5 mb-4 text-left flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                  <div className="h-8 w-8 rounded-lg bg-muted flex items-center justify-center text-foreground">
                     <Timer className="h-4 w-4" />
                   </div>
                   <div>
                     <span className="text-xs font-semibold text-foreground block">
-                      Time Limit: {interview?.duration_minutes || 60} Minutes
+                      Time limit: {interview?.duration_minutes || 60} minutes
                     </span>
                     <span className="text-[11px] text-muted-foreground">
                       Auto-submits when the timer reaches zero
@@ -978,70 +1037,48 @@ export default function CandidateInterview() {
                 </div>
 
                 {slotWindowText && (
-                  <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground bg-secondary/50 px-2.5 py-1 rounded-md border border-border/40">
-                    <Calendar className="h-3 w-3 text-accent" />
-                    <span>Slot Active</span>
+                  <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground bg-muted/50 px-2 py-1 rounded border border-border/50">
+                    <Calendar className="h-3 w-3 text-muted-foreground" />
+                    <span>Slot active</span>
                   </div>
                 )}
               </div>
 
               {/* Question type breakdown */}
-              <div className="bg-secondary/50 rounded-lg p-4 text-sm text-muted-foreground space-y-2 mb-4">
+              <div className="bg-muted/20 border border-border/50 rounded-xl p-4 text-xs text-muted-foreground space-y-2 mb-4 text-left">
                 {techCount > 0 && (
-                  <div className="flex items-center gap-2">
-                    <Lightbulb className="h-4 w-4 text-primary" />
-                    {techCount} Technical Question{techCount > 1 ? "s" : ""}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Lightbulb className="h-3.5 w-3.5 text-foreground/70" />
+                      <span>Technical questions</span>
+                    </div>
+                    <span className="font-mono text-foreground font-medium">{techCount}</span>
                   </div>
                 )}
                 {codingCount > 0 && (
-                  <div className="flex items-center gap-2">
-                    <Code2 className="h-4 w-4 text-accent" />
-                    {codingCount} Coding Question{codingCount > 1 ? "s" : ""} (with code editor)
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Code2 className="h-3.5 w-3.5 text-foreground/70" />
+                      <span>Coding challenges (interactive editor)</span>
+                    </div>
+                    <span className="font-mono text-foreground font-medium">{codingCount}</span>
                   </div>
                 )}
                 {behavioralCount > 0 && (
-                  <div className="flex items-center gap-2">
-                    <MessageSquare className="h-4 w-4 text-success" />
-                    {behavioralCount} Behavioral Question{behavioralCount > 1 ? "s" : ""}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <MessageSquare className="h-3.5 w-3.5 text-foreground/70" />
+                      <span>Behavioral & situational questions</span>
+                    </div>
+                    <span className="font-mono text-foreground font-medium">{behavioralCount}</span>
                   </div>
                 )}
               </div>
 
-              {/* Phase breakdown */}
-              <div className="rounded-xl border border-border/50 overflow-hidden mb-6">
-                <div className="bg-secondary/30 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/50">
-                  Interview Phases
-                </div>
-                <div className="divide-y divide-border/30">
-                  {([1, 2]).map((phase) => {
-                    const cfg = phaseConfig[phase];
-                    const PhaseIcon = cfg.icon;
-                    const start = phase === 1 ? 0 : p1End;
-                    const end = phase === 1 ? p1End : total;
-                    const count = end - start;
-                    if (count <= 0) return null;
-                    return (
-                      <div key={phase} className="flex items-center gap-3 px-4 py-3">
-                        <div className={`h-8 w-8 rounded-lg ${cfg.bgColor} flex items-center justify-center`}>
-                          <PhaseIcon className={`h-4 w-4 ${cfg.color}`} />
-                        </div>
-                        <div className="flex-1 text-left">
-                          <div className="text-sm font-medium text-foreground">Phase {phase}: {cfg.label}</div>
-                          <div className="text-xs text-muted-foreground">{cfg.description}</div>
-                        </div>
-                        <div className="text-xs font-medium text-muted-foreground bg-secondary/60 px-2 py-1 rounded-md">
-                          {count} Q{count > 1 ? "s" : ""}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <Button variant="hero" className="w-full h-12" onClick={handleStart} disabled={starting}>
-                {starting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+              <Button variant="hero" className="w-full h-11 text-xs font-bold gap-2" onClick={handleStart} disabled={starting}>
+                {starting ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
                 {starting ? "Starting..." : "Begin Assessment"}
-                <ArrowRight className="h-4 w-4 ml-1" />
+                <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </div>
           </motion.div>
@@ -1158,6 +1195,7 @@ export default function CandidateInterview() {
   if (useVoiceAgent) {
       return (
         <>
+        <NetworkStatusBanner />
       <VoiceInterviewAgent
         interviewId={interview.id}
         inviteToken={token!}
@@ -1175,6 +1213,10 @@ export default function CandidateInterview() {
           toast({ title: `🎯 Moving to ${next} round...` });
         }}
         onComplete={async () => {
+          stopSpeaking();
+          stopListening();
+          proctoring.stopProctoring();
+          setLastWarningEvent(null);
           if (isProctoringActive) {
             try {
               const videoBlob = await proctoring.getRecordedVideoBlob();
@@ -1191,12 +1233,16 @@ export default function CandidateInterview() {
             }
           }
           try {
-            await updateInterviewStatus(interview.id, "completed", token!);
+            await updateInterviewStatus(interview.id, "completed", token!, "manual");
             try {
               await submitInterviewForScoring(interview.id, token!);
             } catch (_) {}
           } catch (_) {}
           if (token) localStorage.removeItem(`interview_timer_${token}`);
+          toast({
+            title: "Interview submitted!",
+            description: "Thank you for completing the assessment.",
+          });
           setSubmitted(true);
         }}
         />
@@ -1216,6 +1262,7 @@ export default function CandidateInterview() {
   if (isCodingRound && codingQuestions.length > 0) {
     return (
       <>
+      <NetworkStatusBanner />
       <CodeInterviewRound
         interviewId={interview.id}
         inviteToken={token!}
@@ -1225,6 +1272,10 @@ export default function CandidateInterview() {
           if (currentCodingIdx < codingQuestions.length - 1) {
             setCurrentCodingIdx(prev => prev + 1);
           } else {
+            stopSpeaking();
+            stopListening();
+            proctoring.stopProctoring();
+            setLastWarningEvent(null);
             if (isProctoringActive) {
               try {
                 const videoBlob = await proctoring.getRecordedVideoBlob();
@@ -1241,12 +1292,16 @@ export default function CandidateInterview() {
               }
             }
             try {
-              await updateInterviewStatus(interview.id, "completed", token!);
+              await updateInterviewStatus(interview.id, "completed", token!, "manual");
               try {
                 await submitInterviewForScoring(interview.id, token!);
               } catch (_) {}
             } catch (_) {}
             if (token) localStorage.removeItem(`interview_timer_${token}`);
+            toast({
+              title: "Interview submitted!",
+              description: "Thank you for completing the assessment.",
+            });
             setSubmitted(true);
             setIsCodingRound(false);
           }

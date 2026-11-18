@@ -34,7 +34,7 @@ const Index = () => {
                 <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
                   <Brain className="h-4 w-4" />
                 </div>
-                <span className="font-bold text-lg tracking-tight">InterviewAI</span>
+                <span className="font-bold text-lg tracking-tight">IntelliHire</span>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
                 Autonomous technical hiring intelligence platform for engineering organizations, talent leaders, and recruitment agencies.
@@ -87,7 +87,7 @@ const Index = () => {
           </div>
 
           <div className="pt-8 border-t border-border/30 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
-            <p>© 2026 InterviewAI Inc. All rights reserved. Built for precision, engineered for trust.</p>
+            <p>© 2026 IntelliHire Inc. All rights reserved. Precision hiring intelligence.</p>
             <div className="flex items-center gap-6 text-[11px]">
               <span className="hover:text-foreground transition-colors cursor-pointer">SOC-2 Type II Certified</span>
               <span className="hover:text-foreground transition-colors cursor-pointer">GDPR / Candidate Privacy Compliant</span>

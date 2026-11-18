@@ -28,12 +28,12 @@ const categoryIcons: Record<string, any> = {
 };
 
 const categoryColors: Record<string, string> = {
-  technical_knowledge: "hsl(190, 95%, 50%)",
-  coding_ability: "hsl(220, 90%, 60%)",
+  technical_knowledge: "hsl(var(--primary))",
+  coding_ability: "hsl(var(--primary))",
   problem_solving: "hsl(150, 60%, 45%)",
-  communication: "hsl(38, 92%, 50%)",
-  behavioral_traits: "hsl(280, 60%, 55%)",
-  confidence: "hsl(340, 60%, 55%)",
+  communication: "hsl(var(--muted-foreground))",
+  behavioral_traits: "hsl(var(--muted-foreground))",
+  confidence: "hsl(var(--muted-foreground))",
 };
 
 const categoryWeights: Record<string, string> = {
@@ -386,27 +386,27 @@ export default function Results() {
         {evaluation && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
-              className="lg:col-span-2 card-elevated rounded-2xl border border-border/50 bg-[#12141c]/90 backdrop-blur-xl p-6 shadow-xl">
-              <h3 className="text-sm font-bold mb-4 tracking-wide text-foreground flex items-center gap-2">
-                <Brain className="w-4 h-4 text-primary" /> Competency Breakdown
+              className="lg:col-span-2 rounded-xl border border-border/60 bg-card p-6 shadow-xs">
+              <h3 className="text-sm font-semibold mb-4 tracking-tight text-foreground flex items-center gap-2">
+                <Brain className="w-4 h-4 text-primary" /> Competency Rubric Breakdown
               </h3>
               <div className="space-y-4">
                 {categories.map((cat) => (
                   <div key={cat.name} className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                      <cat.icon className="h-4 w-4 text-primary" />
+                    <div className="h-8 w-8 rounded-lg bg-secondary border border-border/40 flex items-center justify-center shrink-0">
+                      <cat.icon className="h-4 w-4 text-muted-foreground" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-semibold text-foreground truncate">{cat.name}</span>
+                        <span className="text-xs font-medium text-foreground truncate">{cat.name}</span>
                         <div className="flex items-center gap-2">
                           <span className="text-[10px] text-muted-foreground font-mono">{cat.weight}</span>
-                          <span className="text-xs font-bold font-mono" style={{ color: cat.color }}>{cat.score}%</span>
+                          <span className={`text-xs font-semibold font-mono ${cat.score >= 70 ? "text-emerald-400" : cat.score >= 50 ? "text-amber-400" : "text-rose-400"}`}>{cat.score}%</span>
                         </div>
                       </div>
                       <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
                         <motion.div initial={{ width: 0 }} animate={{ width: `${cat.score}%` }}
-                          transition={{ duration: 0.8, delay: 0.3 }} className="h-full rounded-full" style={{ backgroundColor: cat.color }} />
+                          transition={{ duration: 0.8, delay: 0.3 }} className={`h-full rounded-full ${cat.score >= 70 ? "bg-emerald-400" : cat.score >= 50 ? "bg-amber-400" : "bg-rose-400"}`} />
                       </div>
                     </div>
                   </div>
@@ -415,19 +415,19 @@ export default function Results() {
             </motion.div>
 
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
-              className="card-elevated rounded-2xl border border-border/50 bg-[#12141c]/90 backdrop-blur-xl p-6 shadow-xl">
-              <h3 className="text-sm font-bold mb-4 tracking-wide text-foreground flex items-center gap-2">
-                <Heart className="w-4 h-4 text-pink-400" /> Emotion & Engagement
+              className="rounded-xl border border-border/60 bg-card p-6 shadow-xs">
+              <h3 className="text-sm font-semibold mb-4 tracking-tight text-foreground flex items-center gap-2">
+                <Heart className="w-4 h-4 text-muted-foreground" /> Engagement & Cadence
               </h3>
               <div className="h-48">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={emotions} layout="vertical" margin={{ left: 10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(222, 20%, 16%)" />
-                    <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 10, fill: "hsl(215, 20%, 55%)" }} />
-                    <YAxis type="category" dataKey="label" tick={{ fontSize: 10, fill: "hsl(215, 20%, 55%)" }} width={65} />
-                    <Tooltip contentStyle={{ background: "hsl(222, 44%, 8%)", border: "1px solid hsl(222, 20%, 16%)", borderRadius: "8px", fontSize: 11 }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border) / 0.4)" />
+                    <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis type="category" dataKey="label" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} width={65} />
+                    <Tooltip contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: "6px", fontSize: 11 }} />
                     <Bar dataKey="value" radius={[0, 4, 4, 0]}>
-                      {emotions.map((e, i) => <Cell key={i} fill={e.value > 50 ? "hsl(190, 95%, 50%)" : "hsl(38, 92%, 50%)"} />)}
+                      {emotions.map((e, i) => <Cell key={i} fill={e.value > 50 ? "hsl(var(--primary))" : "hsl(var(--muted-foreground) / 0.5)"} />)}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
