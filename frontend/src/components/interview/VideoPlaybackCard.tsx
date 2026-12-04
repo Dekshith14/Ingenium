@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Badge } from "@/components/ui/badge";
+import { useAuthorizedVideoUrl } from "@/hooks/useAuthorizedVideoUrl";
 import { 
   Play, 
   Pause, 
@@ -34,11 +35,12 @@ export function VideoPlaybackCard({
   const [hasError, setHasError] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  const resolvedUrl = videoUrl
-    ? (videoUrl.startsWith("http")
-        ? videoUrl
-        : `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000"}${videoUrl}`)
-    : `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000"}/rest/v1/proctoring/video/${interviewId}`;
+  const rawPath = videoUrl || `/rest/v1/proctoring/video/${interviewId}`;
+  const { src: resolvedUrl, fetchError } = useAuthorizedVideoUrl(rawPath);
+
+  useEffect(() => {
+    if (fetchError) setHasError(true);
+  }, [fetchError]);
 
   const togglePlay = () => {
     if (!videoRef.current) return;
@@ -113,7 +115,7 @@ export function VideoPlaybackCard({
 
       {/* Video Screen Viewport */}
       <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black/90 border border-border/40 shadow-inner flex items-center justify-center">
-        {!hasError ? (
+        {!hasError && resolvedUrl ? (
           <video
             ref={videoRef}
             src={resolvedUrl}

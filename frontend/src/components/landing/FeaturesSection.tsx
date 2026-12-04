@@ -80,8 +80,8 @@ const CORE_CAPABILITIES: CoreCapability[] = [
       "Conduct structured, dynamic technical discussions that adapt in real time to the candidate's answers. The adaptive brain strictly caps follow-ups to 1 strategic probe per topic, preventing endless questioning loops while thoroughly testing architectural depth.",
     businessOutcome: "Save 4+ engineering hours per applicant by automating first-round technical screening with human-level dialogue.",
     icon: Brain,
-    accentGradient: "from-cyan-500/15 via-blue-500/10 to-transparent",
-    borderClass: "hover:border-cyan-500/50",
+    accentGradient: "from-primary/15 via-primary/5 to-transparent",
+    borderClass: "hover:border-primary/50",
     metrics: { label: "Screening Turnaround", value: "< 24 Hours" },
     highlights: [
       "Dynamic difficulty calibration (Easy, Medium, Hard)",
@@ -105,8 +105,8 @@ const CORE_CAPABILITIES: CoreCapability[] = [
       "Evaluate real-world engineering problem-solving with automated sandboxed test harnesses. Run hidden benchmark test suites, measure algorithmic time complexity, and inspect candidate solution code without leaving the recruiter console.",
     businessOutcome: "Eliminate false positives from resume keywords by verifying hands-on coding execution and edge-case handling.",
     icon: Code2,
-    accentGradient: "from-blue-500/15 via-indigo-500/10 to-transparent",
-    borderClass: "hover:border-blue-500/50",
+    accentGradient: "from-primary/15 via-primary/5 to-transparent",
+    borderClass: "hover:border-primary/50",
     metrics: { label: "Test Accuracy", value: "100% Deterministic" },
     highlights: [
       "Support for 5 core industry languages with instant compilation",
@@ -130,8 +130,8 @@ const CORE_CAPABILITIES: CoreCapability[] = [
       "Defend your hiring pipeline against proxies, teleprompters, and unauthorized assistance. On-device MediaPipe vision tracks candidate presence, flags absence within 2.5 seconds, detects auxiliary individuals, and records persistent video streams for tamper-proof audits.",
     businessOutcome: "Ensure 100% candidate identity authenticity for remote and distributed engineering hires.",
     icon: ShieldCheck,
-    accentGradient: "from-emerald-500/15 via-teal-500/10 to-transparent",
-    borderClass: "hover:border-emerald-500/50",
+    accentGradient: "from-primary/15 via-primary/5 to-transparent",
+    borderClass: "hover:border-primary/50",
     metrics: { label: "Cheating Defense", value: "Multi-Signal Audit" },
     highlights: [
       "Client-side face presence & absence timer (2.5s strike threshold)",
@@ -155,8 +155,8 @@ const CORE_CAPABILITIES: CoreCapability[] = [
       "Eliminate interviewer bias with weighted rubrics across technical competency (35%), coding problem-solving (25%), architectural reasoning (15%), communication clarity (10%), behavioral ownership (10%), and confidence (5%). Every rating links directly to verbatim answers.",
     businessOutcome: "Standardize evaluation criteria across hiring managers, building defensible, auditable talent decisions.",
     icon: Scale,
-    accentGradient: "from-purple-500/15 via-pink-500/10 to-transparent",
-    borderClass: "hover:border-purple-500/50",
+    accentGradient: "from-primary/15 via-primary/5 to-transparent",
+    borderClass: "hover:border-primary/50",
     metrics: { label: "Interviewer Consistency", value: "Objective Rubric" },
     highlights: [
       "Transparent 6-category weighted scoring matrix",
@@ -180,8 +180,8 @@ const CORE_CAPABILITIES: CoreCapability[] = [
       "Equip hiring managers and VPs of Engineering with decisive 1-page executive summaries. Watch full candidate video recordings with timestamped integrity audit markers alongside automated strengths and architecture weakness breakdowns.",
     businessOutcome: "Accelerate final-round debriefs from hours of committee debate to a 5-minute dossier review.",
     icon: FileCheck2,
-    accentGradient: "from-pink-500/15 via-rose-500/10 to-transparent",
-    borderClass: "hover:border-pink-500/50",
+    accentGradient: "from-primary/15 via-primary/5 to-transparent",
+    borderClass: "hover:border-primary/50",
     metrics: { label: "Debrief Speed", value: "5-Min Review" },
     highlights: [
       "Embedded in-dashboard video playback with scrub controls",
@@ -205,8 +205,8 @@ const CORE_CAPABILITIES: CoreCapability[] = [
       "Map candidate answers directly against required job competencies. Identify architectural mastery versus surface-level familiarity across languages, distributed databases, cloud primitives, and design patterns.",
     businessOutcome: "Gain immediate visibility into candidates' real architectural strengths and knowledge gaps before on-site rounds.",
     icon: BarChart3,
-    accentGradient: "from-amber-500/15 via-orange-500/10 to-transparent",
-    borderClass: "hover:border-amber-500/50",
+    accentGradient: "from-primary/15 via-primary/5 to-transparent",
+    borderClass: "hover:border-primary/50",
     metrics: { label: "Competency Mapping", value: "Skill-Level Depth" },
     highlights: [
       "Visual proficiency breakdown from beginner syntax to production architecture",
@@ -230,8 +230,8 @@ const CORE_CAPABILITIES: CoreCapability[] = [
       "Never write an interview question from scratch again. Upload a PDF/DOCX Job Description or paste role parameters to automatically synthesize calibrated technical questions, coding challenges, and custom evaluation prompts tailored to your tech stack.",
     businessOutcome: "Launch bespoke, role-specific technical screens for new requisitions in under 60 seconds.",
     icon: Github,
-    accentGradient: "from-teal-500/15 via-cyan-500/10 to-transparent",
-    borderClass: "hover:border-teal-500/50",
+    accentGradient: "from-primary/15 via-primary/5 to-transparent",
+    borderClass: "hover:border-primary/50",
     metrics: { label: "Role Setup Time", value: "< 60 Seconds" },
     highlights: [
       "Automated skill extraction from unstructured Job Descriptions",
@@ -255,8 +255,8 @@ const CORE_CAPABILITIES: CoreCapability[] = [
       "Oversee your entire technical evaluation funnel from one command center. Monitor real-time statuses (Link Created, In Progress, Auto-Submitted, Completed), search by role or candidate name, and trigger instant 1-click re-scoring.",
     businessOutcome: "Prevent candidate drop-off and eliminate screening bottlenecks across multi-role technical pipelines.",
     icon: TrendingUp,
-    accentGradient: "from-indigo-500/15 via-purple-500/10 to-transparent",
-    borderClass: "hover:border-indigo-500/50",
+    accentGradient: "from-primary/15 via-primary/5 to-transparent",
+    borderClass: "hover:border-primary/50",
     metrics: { label: "Recruiter Efficiency", value: "3x Pipeline Velocity" },
     highlights: [
       "Real-time pipeline metrics: Pending, In Progress, Completed, Auto-Submitted",
@@ -327,10 +327,10 @@ export function FeaturesSection() {
             initial={{ opacity: 0, y: 12 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20 mb-5 shadow-sm"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-primary/20 text-foreground dark:text-primary border border-primary/50 mb-5 shadow-sm"
           >
-            <Sparkles className="w-3.5 h-3.5 text-primary" />
-            <span>AI-Powered Technical Hiring Intelligence Platform</span>
+            <Sparkles className="w-3.5 h-3.5 text-foreground dark:text-primary" />
+            <span>Ingenium — Beyond Interviews. Discover Potential.</span>
           </motion.div>
 
           {/* Primary SEO H1 / Section Header */}
@@ -341,10 +341,7 @@ export function FeaturesSection() {
             transition={{ delay: 0.05 }}
             className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-foreground mb-5 px-2 leading-[1.12]"
           >
-            Hire Smarter. Screen Faster.{" "}
-            <span className="bg-gradient-to-r from-cyan-400 via-teal-300 to-indigo-400 bg-clip-text text-transparent block sm:inline">
-              Identify Exceptional Talent.
-            </span>
+            Transform the Way You Hire.
           </motion.h1>
 
           <motion.p
@@ -354,7 +351,7 @@ export function FeaturesSection() {
             transition={{ delay: 0.1 }}
             className="text-sm sm:text-base md:text-xl text-muted-foreground leading-relaxed max-w-3xl mx-auto px-2 mb-8"
           >
-            An AI-powered technical hiring intelligence platform that automates technical interviews, evaluates coding abilities, monitors interview integrity, and transforms candidate assessments into actionable hiring insights.
+            From intelligent candidate screening to AI-powered technical and behavioural interviews, Ingenium helps you discover, evaluate and hire exceptional talent.
           </motion.p>
 
           {/* Key CTA Buttons */}
@@ -365,34 +362,34 @@ export function FeaturesSection() {
             transition={{ delay: 0.15 }}
             className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 px-2"
           >
-            <Button
-              variant="hero"
-              size="lg"
-              onClick={() => setDemoModalOpen(true)}
-              className="w-full sm:w-auto h-11 px-7 text-xs sm:text-sm font-bold shadow-lg shadow-primary/20 gap-2 cursor-pointer"
-            >
-              <Calendar className="w-4 h-4" /> Book a Demo
-            </Button>
-
             <Link to="/interview" className="w-full sm:w-auto">
               <Button
-                variant="outline"
+                variant="hero"
                 size="lg"
-                className="w-full sm:w-auto h-11 px-7 text-xs sm:text-sm font-semibold border-primary/40 hover:bg-primary/10 hover:text-primary gap-2"
+                className="w-full sm:w-auto h-11 px-7 text-xs sm:text-sm font-bold shadow-lg shadow-primary/20 gap-2 cursor-pointer"
               >
-                <Zap className="w-4 h-4 text-primary" /> Start Screening Candidates
+                Get Started <ArrowRight className="w-4 h-4" />
               </Button>
             </Link>
 
             <a href="#core-capabilities" className="w-full sm:w-auto">
               <Button
-                variant="ghost"
+                variant="heroOutline"
                 size="lg"
-                className="w-full sm:w-auto h-11 px-5 text-xs sm:text-sm text-muted-foreground hover:text-foreground gap-1.5"
+                className="w-full sm:w-auto h-11 px-7 text-xs sm:text-sm font-semibold gap-2"
               >
-                Explore Capabilities <ArrowRight className="w-3.5 h-3.5" />
+                <Zap className="w-4 h-4 text-foreground dark:text-primary" /> Explore the Platform
               </Button>
             </a>
+
+            <Button
+              variant="ghost"
+              size="lg"
+              onClick={() => setDemoModalOpen(true)}
+              className="w-full sm:w-auto h-11 px-5 text-xs sm:text-sm text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" /> Book a Demo
+            </Button>
           </motion.div>
 
           {/* Social Proof & Outcomes Ticker */}
@@ -403,8 +400,8 @@ export function FeaturesSection() {
               { stat: "5 Runtimes", label: "Multi-Language Code Sandbox", sub: "Python, JS, TS, Java, and C++" },
               { stat: "< 24h", label: "Recruiter Decision Turnaround", sub: "Instant AI scorecards & PDF dossiers" },
             ].map((metric, mi) => (
-              <div key={mi} className="p-3.5 rounded-xl border border-border/40 bg-card/60 backdrop-blur-sm">
-                <div className="text-xl sm:text-2xl font-extrabold font-mono text-primary">{metric.stat}</div>
+              <div key={mi} className="p-3.5 rounded-xl border border-border/60 border-t-2 border-t-primary bg-card/80 backdrop-blur-sm">
+                <div className="text-xl sm:text-2xl font-extrabold font-mono text-foreground dark:text-primary">{metric.stat}</div>
                 <div className="text-xs font-bold text-foreground mt-0.5 leading-snug">{metric.label}</div>
                 <div className="text-[10px] text-muted-foreground mt-1 leading-tight">{metric.sub}</div>
               </div>
@@ -434,10 +431,10 @@ export function FeaturesSection() {
               <button
                 key={cat.id}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`whitespace-nowrap px-4 py-2 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer shrink-0 active:scale-95 ${
+                className={`whitespace-nowrap px-4 py-2 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer shrink-0 ${
                   activeCategory === cat.id
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "bg-secondary/60 text-muted-foreground hover:text-foreground hover:bg-secondary/90 border border-border/50"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-secondary/70 text-muted-foreground hover:text-foreground hover:bg-secondary border border-border/60"
                 }`}
               >
                 {cat.label}
@@ -447,117 +444,108 @@ export function FeaturesSection() {
         </div>
 
         {/* ─── Interactive Showcase: 8 Core Capabilities ─── */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start mb-20 sm:mb-28">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start mb-20 sm:mb-28">
           {/* Left: Capability List (7 Cols on desktop) */}
           <div className="lg:col-span-7 space-y-3">
             {filteredCapabilities.map((cap, i) => {
               const isSelected = selectedCapability.id === cap.id;
               const Icon = cap.icon;
               return (
-                <motion.article
+                <article
                   key={cap.id}
-                  initial={{ opacity: 0, y: 14 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.03 }}
                   onClick={() => setSelectedCapability(cap)}
-                  className={`group rounded-xl sm:rounded-2xl p-4 sm:p-5 border transition-all duration-300 cursor-pointer relative overflow-hidden backdrop-blur-xl ${
+                  className={`group rounded-xl p-5 border transition-colors duration-150 cursor-pointer ${
                     isSelected
-                      ? "bg-gradient-to-r " + cap.accentGradient + " border-primary/60 shadow-lg shadow-primary/10"
-                      : "feature-card-unselected bg-[#11141f]/70 border-border/40 hover:bg-[#161a29]/90 hover:border-border/80"
+                      ? "bg-card border-foreground/40 dark:border-primary/60 shadow-sm"
+                      : "feature-card-unselected bg-card/60 border-border/60 hover:bg-card hover:border-border"
                   }`}
                 >
-                  <div className="flex items-start gap-3.5 sm:gap-4">
+                  <div className="flex items-start gap-4">
                     <div
-                      className={`p-2.5 rounded-xl border transition-colors shrink-0 mt-0.5 ${
+                      className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors shrink-0 mt-0.5 ${
                         isSelected
                           ? "bg-primary text-primary-foreground border-primary"
-                          : "bg-secondary/50 text-primary border-border/40 group-hover:border-primary/40"
+                          : "bg-secondary text-muted-foreground border-border/60 group-hover:text-foreground"
                       }`}
                     >
-                      <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+                      <Icon className="w-4 h-4" strokeWidth={1.5} />
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                          <h3 className="text-sm sm:text-base font-bold text-foreground leading-snug">
+                      <div className="flex items-center justify-between gap-3 mb-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm sm:text-base font-semibold text-foreground leading-snug">
                             {cap.title}
                           </h3>
                           <Badge
-                            variant="outline"
-                            className="text-[9px] sm:text-[10px] px-2 py-0 border-primary/30 text-primary font-mono shrink-0"
+                            variant="secondary"
+                            className="text-[11px] px-2 py-0.5 rounded-md font-mono font-normal text-muted-foreground shrink-0"
                           >
                             {cap.badge}
                           </Badge>
                         </div>
-                        <span className="text-[10px] text-muted-foreground font-mono shrink-0">0{i + 1}</span>
+                        <span className="text-[11px] text-muted-foreground font-mono tabular-nums shrink-0">
+                          0{i + 1}
+                        </span>
                       </div>
 
-                      <p className="text-xs font-medium text-primary/90 mb-1 leading-snug">{cap.subhead}</p>
+                      <p className="text-xs font-medium text-foreground/80 mb-1.5 leading-snug">
+                        {cap.subhead}
+                      </p>
                       <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2 sm:line-clamp-none">
                         {cap.description}
                       </p>
 
                       {isSelected && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          className="mt-3 pt-3 border-t border-border/40 space-y-2.5"
-                        >
-                          <div className="p-2.5 rounded-lg bg-primary/10 border border-primary/20 text-[11px] text-foreground">
-                            <strong className="text-primary font-semibold">Business Outcome: </strong>
+                        <div className="mt-4 pt-4 border-t border-border/60 space-y-3">
+                          <div className="pl-3 border-l-2 border-primary text-xs text-muted-foreground leading-relaxed">
+                            <span className="text-foreground font-medium">Business outcome: </span>
                             {cap.businessOutcome}
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs">
                             {cap.highlights.map((h, hi) => (
-                              <div key={hi} className="flex items-center gap-1.5 text-foreground/90 font-medium">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                                <span className="truncate">{h}</span>
+                              <div key={hi} className="flex items-start gap-2 text-foreground/85">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" strokeWidth={1.5} />
+                                <span className="leading-snug">{h}</span>
                               </div>
                             ))}
                           </div>
-                        </motion.div>
+                        </div>
                       )}
                     </div>
                   </div>
-                </motion.article>
+                </article>
               );
             })}
           </div>
 
-          {/* Right: Dynamic Interactive Terminal / Visual Mockup (5 Cols on desktop) */}
+          {/* Right: Dynamic Interactive Console (5 Cols on desktop) */}
           <aside className="lg:col-span-5 lg:sticky lg:top-24 mt-2 lg:mt-0">
-            <div className="card-elevated rounded-2xl sm:rounded-3xl border border-border/60 bg-[#121524]/90 backdrop-blur-2xl p-4 sm:p-6 shadow-xl relative overflow-hidden">
-              <div className="flex items-center justify-between border-b border-border/40 pb-3 mb-4">
-                <div className="flex items-center gap-1.5">
-                  <div className="h-2.5 w-2.5 rounded-full bg-rose-500/80" />
-                  <div className="h-2.5 w-2.5 rounded-full bg-amber-500/80" />
-                  <div className="h-2.5 w-2.5 rounded-full bg-emerald-500/80" />
-                  <span className="text-[10px] sm:text-xs text-muted-foreground font-mono ml-2">
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-3 mb-4">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span className="text-xs text-muted-foreground font-mono truncate">
                     hiring.intelligence.console
                   </span>
                 </div>
-                <Badge
-                  variant="outline"
-                  className="text-[9px] sm:text-[10px] border-emerald-500/30 text-emerald-400 bg-emerald-500/10 font-mono"
-                >
+                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono whitespace-nowrap shrink-0">
                   {selectedCapability.mockup.status}
-                </Badge>
+                </span>
               </div>
 
               {/* Dynamic Viewport */}
               <AnimatePresence mode="wait">
                 <motion.div
                   key={selectedCapability.id}
-                  initial={{ opacity: 0, scale: 0.97 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.97 }}
-                  transition={{ duration: 0.2 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.15 }}
                   className="space-y-4"
                 >
-                  <div className="aspect-[4/3] rounded-xl sm:rounded-2xl bg-[#090b14] border border-border/40 p-3.5 sm:p-4 relative overflow-hidden flex flex-col justify-between shadow-inner text-slate-200">
+                  <div className="rounded-xl bg-[#1e1d22] border border-white/10 p-4 min-h-[320px] flex flex-col justify-between text-[#F8F7F3]">
                     {/* 1. Adaptive AI Technical Interview Mockup */}
                     {selectedCapability.mockup.type === "adaptive" && (
                       <AdaptiveInterviewMockup />
@@ -600,13 +588,13 @@ export function FeaturesSection() {
                   </div>
 
                   <div className="space-y-1">
-                    <h4 className="text-sm font-bold text-foreground">{selectedCapability.title}</h4>
+                    <h4 className="text-sm font-semibold text-foreground">{selectedCapability.title}</h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      {selectedCapability.subhead} • Engineered for enterprise recruitment operations.
+                      {selectedCapability.subhead} · Engineered for enterprise recruitment operations.
                     </p>
                   </div>
 
-                  <div className="pt-1 flex items-center gap-3">
+                  <div className="pt-1">
                     <Button
                       variant="hero"
                       size="sm"
@@ -635,7 +623,7 @@ export function FeaturesSection() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-6 rounded-2xl border border-border/50 bg-card/60 backdrop-blur-sm space-y-3">
-              <div className="h-10 w-10 rounded-xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center">
+              <div className="h-10 w-10 rounded-xl bg-primary/20 dark:bg-primary/15 text-foreground dark:text-primary flex items-center justify-center">
                 <Clock className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">Save 85% on Engineering Hours</h3>
@@ -655,7 +643,7 @@ export function FeaturesSection() {
             </div>
 
             <div className="p-6 rounded-2xl border border-border/50 bg-card/60 backdrop-blur-sm space-y-3">
-              <div className="h-10 w-10 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center">
+              <div className="h-10 w-10 rounded-xl bg-primary/20 dark:bg-primary/15 text-foreground dark:text-primary flex items-center justify-center">
                 <Scale className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">Evidence-Based Decisions</h3>
@@ -701,9 +689,9 @@ export function FeaturesSection() {
         </section>
 
         {/* ─── Final Conversion Section ─── */}
-        <section className="rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-secondary/40 to-background p-8 sm:p-14 text-center relative overflow-hidden shadow-2xl">
+        <section className="rounded-3xl border border-primary/40 bg-card/80 p-8 sm:p-14 text-center relative overflow-hidden shadow-lg">
           <div className="max-w-2xl mx-auto space-y-5 relative z-10">
-            <Badge variant="outline" className="text-xs px-3 py-1 border-primary/40 text-primary bg-primary/10 font-semibold">
+            <Badge variant="outline" className="text-xs px-3 py-1 border-primary/50 text-foreground dark:text-primary bg-primary/20 font-semibold">
               Ready to Transform Your Engineering Hiring?
             </Badge>
 
@@ -712,7 +700,7 @@ export function FeaturesSection() {
             </h2>
 
             <p className="text-xs sm:text-base text-muted-foreground leading-relaxed">
-              Join forward-thinking engineering organizations using IntelliHire to automate technical rounds, verify candidate integrity, and make fast, calibrated hires.
+              Join forward-thinking engineering organizations using Ingenium to automate technical rounds, verify candidate integrity, and make fast, calibrated hires.
             </p>
 
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
@@ -720,16 +708,16 @@ export function FeaturesSection() {
                 variant="hero"
                 size="lg"
                 onClick={() => setDemoModalOpen(true)}
-                className="w-full sm:w-auto h-11 px-8 text-xs sm:text-sm font-bold shadow-lg shadow-primary/25 gap-2 cursor-pointer"
+                className="w-full sm:w-auto h-11 px-8 text-xs sm:text-sm font-bold shadow-sm gap-2 cursor-pointer"
               >
                 <Calendar className="w-4 h-4" /> Book a Demo
               </Button>
 
               <Link to="/interview" className="w-full sm:w-auto">
                 <Button
-                  variant="outline"
+                  variant="heroOutline"
                   size="lg"
-                  className="w-full sm:w-auto h-11 px-8 text-xs sm:text-sm font-semibold border-primary/40 hover:bg-primary/10 hover:text-primary gap-2"
+                  className="w-full sm:w-auto h-11 px-8 text-xs sm:text-sm font-semibold gap-2"
                 >
                   Start Screening Now <ArrowRight className="w-4 h-4" />
                 </Button>

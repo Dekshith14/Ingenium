@@ -1,0 +1,23 @@
+{
+  "name": "Ingenium | AI-Powered Interview Intelligence",
+  "short_name": "Ingenium",
+  "description": "Beyond Interviews. Discover Potential. An intelligent hiring platform that transforms recruitment through adaptive AI interviews, automated coding evaluations, and comprehensive candidate intelligence.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#222126",
+  "theme_color": "#222126",
+  "icons": [
+    {
+      "src": "/brand/ingenium-dark-symbol.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/brand/ingenium-light-symbol.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

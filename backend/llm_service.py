@@ -60,25 +60,27 @@ async def _chat(messages: List[Dict[str, str]], temperature: float = 0.7) -> str
             except Exception as e:
                 print(f"!!! Groq connection error on {model_name}: {e}. Trying next model...")
 
-    # 2. Fallback to Ollama (Local)
-    payload = {
-        "model": settings.OLLAMA_MODEL,
-        "messages": messages,
-        "stream": False,
-        "options": {"temperature": temperature},
-    }
-    try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            print(f"--- Sending request to Ollie ({settings.OLLAMA_MODEL}) ---")
-            resp = await client.post(f"{settings.OLLAMA_BASE_URL}/api/chat", json=payload)
-            if resp.status_code == 200:
-                data = resp.json()
-                print("--- Ollie response received ---")
-                return data["message"]["content"]
-            else:
-                print(f"!!! Ollie failed: {resp.status_code}")
-    except Exception as e:
-        print(f"!!! Ollama offline or error: {e}")
+    # 2. Fallback to Ollama (Local dev only unless explicitly configured)
+    ollama_url = settings.effective_ollama_url
+    if ollama_url:
+        payload = {
+            "model": settings.OLLAMA_MODEL,
+            "messages": messages,
+            "stream": False,
+            "options": {"temperature": temperature},
+        }
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                print(f"--- Sending request to Ollama ({settings.OLLAMA_MODEL}) ---")
+                resp = await client.post(f"{ollama_url}/api/chat", json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    print("--- Ollama response received ---")
+                    return data["message"]["content"]
+                else:
+                    print(f"!!! Ollama failed: {resp.status_code}")
+        except Exception as e:
+            print(f"!!! Ollama offline or error: {e}")
 
     # 3. CRITICAL FALLBACK (No LLM available)
     # If it's the start, try to extract the question from messages if possible
@@ -102,7 +104,7 @@ def _extract_json(text: str) -> Optional[Dict[str, Any]]:
 # ─── System prompts (identical to Edge Functions) ─────────────────────────────
 
 SYSTEM_PROMPTS: Dict[str, str] = {
-    "technical": """You are 'Xevyte AI', an advanced multi-layered technical interview agent.
+    "technical": """You are 'Ingenium AI', an advanced multi-layered technical interview agent.
 Your brain consists of two internal modules working in sequence:
 
 MODULE 1: ANSWER ANALYZER
@@ -134,7 +136,7 @@ FORMAT: Respond ONLY with valid JSON.
 }
 """,
 
-    "behavioral": """You are 'Xevyte AI', a behavioral assessment agent.
+    "behavioral": """You are 'Ingenium AI', a behavioral assessment agent.
 Your goal is to validate the candidate's STAR (Situation, Task, Action, Result) mastery.
 
 ANALYSIS PROTOCOL:
@@ -190,7 +192,7 @@ async def ai_interview(
         # Initial greeting of the round — called at round start with no candidate message
         if round == "technical":
             instruction = (
-                f"WARM INTRODUCTION: Greet {candidate_name} warmly as 'Xevyte AI Interviewer'. "
+                f"WARM INTRODUCTION: Greet {candidate_name} warmly as 'Ingenium AI Interviewer'. "
                 f"Say you're excited to learn more about them today. "
                 f"Then naturally say: 'Let's begin with our technical discussion.' "
                 f"Then ask the first question directly: '{current_q_text}'"

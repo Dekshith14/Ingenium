@@ -560,7 +560,7 @@ export function EditInterviewModal({
                   status === "completed"
                     ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
                     : status === "scheduled"
-                    ? "bg-cyan-500/10 text-cyan-400 border-cyan-500/20"
+                    ? "bg-primary/20 text-foreground dark:text-primary border-primary/40"
                     : "bg-amber-500/10 text-amber-400 border-amber-500/20"
                 }`}
               >

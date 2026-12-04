@@ -13,6 +13,7 @@
  */
 
 import { useState, useEffect, useRef } from "react";
+import { BrandLogo } from "@/components/BrandLogo";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Mic, MicOff, VolumeX, Volume2, RotateCcw, CheckCircle2, PhoneOff, Clock,
@@ -508,9 +509,12 @@ export default function VoiceInterviewAgent({
       {/* ── Top bar ── */}
 
       <div className="flex items-center justify-between px-6 sm:px-8 py-3.5 border-b border-border/70 bg-card/50 backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">Live Assessment</span>
+        <div className="flex items-center gap-3">
+          <BrandLogo variant="symbol" size="sm" />
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">Live Assessment</span>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
@@ -852,7 +856,7 @@ export default function VoiceInterviewAgent({
         )}
 
         <p className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground/60">
-          IntelliHire Assessment Platform
+          Ingenium Assessment Platform
         </p>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import React from "react";
+import { BrandLogo } from "@/components/BrandLogo";
 import {
   Brain,
   Code2,
@@ -64,12 +65,10 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
       {/* ── Document Header ── */}
       <div className="border-b border-slate-900 pb-2 mb-2 flex items-center justify-between">
         <div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-black tracking-widest uppercase bg-slate-900 text-white px-1.5 py-0.5 rounded">
-              INTELLIHIRE
-            </span>
+          <div className="flex items-center gap-2">
+            <BrandLogo variant="full" theme="light" size="xs" />
             <span className="text-[10px] text-slate-500 font-semibold tracking-wide uppercase">
-              Hiring Intelligence Dossier
+              Interview Intelligence Dossier
             </span>
           </div>
           <h1 className="text-lg font-black tracking-tight text-slate-900 mt-1">
@@ -119,7 +118,7 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
         <div className="col-span-9 border border-slate-200 rounded-lg p-2.5 flex flex-col justify-between bg-white">
           <div>
             <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider text-slate-700 mb-1">
-              <FileText className="w-3 h-3 text-indigo-600" /> Executive Debrief
+              <FileText className="w-3 h-3 text-[#252429]" /> Executive Debrief
             </div>
             <p className="text-[10px] text-slate-700 leading-snug">
               {evaluation.summary || "Candidate completed the calibrated interview assessment. Scoring breakdown reflects rigorous weighted concept benchmarks, algorithmic complexity, and integrity audit metrics."}
@@ -156,7 +155,7 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
       {/* ── 6-Category Rubric Table ── */}
       <div className="mb-2.5">
         <h2 className="text-[9px] font-bold uppercase tracking-wider text-slate-700 mb-1 flex items-center gap-1">
-          <Award className="w-3 h-3 text-indigo-600" /> Multi-Dimensional Competency Rubric
+          <Award className="w-3 h-3 text-[#252429]" /> Multi-Dimensional Competency Rubric
         </h2>
         <div className="border border-slate-200 rounded-lg overflow-hidden">
           <table className="w-full text-left text-[10px]">
@@ -187,7 +186,7 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
                     <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden flex">
                       <div
                         className={`h-full rounded-full ${
-                          item.score >= 75 ? "bg-emerald-500" : item.score >= 50 ? "bg-indigo-500" : "bg-rose-500"
+                          item.score >= 75 ? "bg-emerald-500" : item.score >= 50 ? "bg-[#252429]" : "bg-rose-500"
                         }`}
                         style={{ width: `${Math.min(100, Math.max(0, item.score))}%` }}
                       />
@@ -205,7 +204,7 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
         {/* Coding & Big-O Complexity */}
         <div className="border border-slate-200 rounded-lg p-2 bg-slate-50/60">
           <div className="text-[9px] font-bold uppercase tracking-wider text-slate-700 mb-1 flex items-center gap-1">
-            <Terminal className="w-3 h-3 text-indigo-600" /> Code Execution &amp; Complexity
+            <Terminal className="w-3 h-3 text-[#252429]" /> Code Execution &amp; Complexity
           </div>
           {codingResults.length > 0 ? (
             <div className="space-y-1">
@@ -232,7 +231,7 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
         {/* Proctoring & Integrity Audit */}
         <div className="border border-slate-200 rounded-lg p-2 bg-slate-50/60">
           <div className="text-[9px] font-bold uppercase tracking-wider text-slate-700 mb-1 flex items-center gap-1">
-            <Activity className="w-3 h-3 text-indigo-600" /> Proctoring &amp; Cadence Audit
+            <Activity className="w-3 h-3 text-[#252429]" /> Proctoring &amp; Cadence Audit
           </div>
           <div className="space-y-1 text-[9px] bg-white border border-slate-200 rounded p-1.5">
             <div className="flex justify-between">
@@ -251,7 +250,7 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
             </div>
             <div className="flex justify-between pt-0.5 border-t border-slate-100">
               <span className="text-slate-600">Signal Confidence:</span>
-              <strong className="text-indigo-600 font-mono font-bold">
+              <strong className="text-[#252429] font-mono font-bold">
                 {evaluation.categories?.confidence ?? 85}%
               </strong>
             </div>
@@ -261,7 +260,7 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
 
       {/* ── Footer ── */}
       <div className="border-t border-slate-200 pt-1.5 flex items-center justify-between text-[8.5px] text-slate-400 mt-auto">
-        <span>Generated by IntelliHire Platform • Confidential Hiring Assessment</span>
+        <span>Generated by Ingenium • Confidential Hiring Assessment</span>
         <span>Verified Tamper-Proof Audit Record • Page 1 of 1</span>
       </div>
     </div>

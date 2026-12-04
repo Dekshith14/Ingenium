@@ -5,6 +5,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Brain, Mail, Lock, User, ArrowRight, Eye, EyeOff, KeyRound, ArrowLeft } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
+import { BrandLogo } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 type AuthMode = "signin" | "signup" | "forgot";
 
@@ -39,7 +41,7 @@ export default function Auth() {
       if (error) {
         toast({ title: "Sign up failed", description: error.message, variant: "destructive" });
       } else {
-        toast({ title: "Account created!", description: "Welcome to InterviewAI." });
+        toast({ title: "Account created!", description: "Welcome to Ingenium." });
         navigate("/dashboard");
       }
     } else if (mode === "forgot") {
@@ -77,23 +79,21 @@ export default function Auth() {
         transition={{ duration: 0.4 }}
         className="relative w-full max-w-md z-10"
       >
-        {/* Back to Home Link */}
-        <div className="mb-4">
+        {/* Back to Home Link & Theme Toggle */}
+        <div className="mb-4 flex items-center justify-between">
           <Link
             to="/"
             className="inline-flex items-center text-xs font-medium text-muted-foreground hover:text-foreground transition-colors gap-1.5"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to Home
           </Link>
+          <ThemeToggle />
         </div>
 
         <div className="rounded-xl border border-border/60 p-7 shadow-xs bg-card">
           {/* Logo Header */}
-          <div className="flex items-center justify-center gap-2.5 mb-5">
-            <div className="h-9 w-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
-              <Brain className="h-4.5 w-4.5" />
-            </div>
-            <span className="text-lg font-bold tracking-tight text-foreground">IntelliHire</span>
+          <div className="flex items-center justify-center mb-5">
+            <BrandLogo size="lg" showTagline className="items-center" />
           </div>
 
           {/* Heading */}

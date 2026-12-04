@@ -84,7 +84,7 @@ export function RecruiterConsoleMockup() {
       <div className="grid grid-cols-3 gap-2 my-2">
         <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-left">
           <span className="text-[9px] uppercase font-bold text-slate-400 block font-mono">Screened</span>
-          <span className="text-base font-extrabold font-mono text-cyan-400">124</span>
+          <span className="text-base font-extrabold font-mono text-primary">124</span>
         </div>
         <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-left">
           <span className="text-[9px] uppercase font-bold text-slate-400 block font-mono">Passed (60%+)</span>
@@ -92,7 +92,7 @@ export function RecruiterConsoleMockup() {
         </div>
         <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-left">
           <span className="text-[9px] uppercase font-bold text-slate-400 block font-mono">Avg Turnaround</span>
-          <span className="text-base font-extrabold font-mono text-purple-400">2.4h</span>
+          <span className="text-base font-extrabold font-mono text-primary">2.4h</span>
         </div>
       </div>
 
@@ -126,14 +126,14 @@ export function RecruiterConsoleMockup() {
 
               <div className="flex items-center gap-2 shrink-0">
                 {c.score !== null ? (
-                  <span className="font-mono font-bold text-cyan-400">{c.score}%</span>
+                  <span className="font-mono font-bold text-primary">{c.score}%</span>
                 ) : (
                   <span className="text-amber-400 text-[9px] animate-pulse">Live Round</span>
                 )}
 
                 <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase font-mono ${
                   c.recommendation === "Strong Hire" ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30" :
-                  c.recommendation === "Hire" ? "bg-cyan-500/15 text-cyan-400 border border-cyan-500/30" :
+                  c.recommendation === "Hire" ? "bg-primary/15 text-primary border border-primary/30" :
                   c.recommendation === "Evaluating..." ? "bg-amber-500/15 text-amber-400 border border-amber-500/30" :
                   "bg-rose-500/15 text-rose-400 border border-rose-500/30"
                 }`}>

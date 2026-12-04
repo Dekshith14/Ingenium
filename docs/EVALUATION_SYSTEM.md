@@ -1,6 +1,6 @@
 # Evaluation Engine Architecture & Technical Specifications
 
-> **System Overview**: IntelliHire utilizes a deterministic, multi-stage hybrid evaluation engine. Rather than relying on ungrounded generative AI scores, the platform combines **deterministic AST code analysis**, **hard validation heuristics**, **concept-rubric matching**, **proctoring integrity deductions**, and **strict weighted mathematical aggregation**.
+> **System Overview**: Ingenium utilizes a deterministic, multi-stage hybrid evaluation engine. Rather than relying on ungrounded generative AI scores, the platform combines **deterministic AST code analysis**, **hard validation heuristics**, **concept-rubric matching**, **proctoring integrity deductions**, and **strict weighted mathematical aggregation**.
 
 For higher-level repository details, refer to the primary [README.md](README.md).
 

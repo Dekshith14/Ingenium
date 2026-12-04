@@ -130,7 +130,7 @@ export function ProctoringOverlay({
                     document.documentElement.requestFullscreen?.().catch(() => {});
                   } catch (_) {}
                 }}
-                className="w-full py-1 px-2 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-500/40 text-[10px] text-indigo-200 font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full py-1 px-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-[10px] text-primary font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Maximize2 className="w-3 h-3" />
                 <span>Enter Fullscreen</span>

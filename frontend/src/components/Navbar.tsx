@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { BookDemoModal } from "@/components/landing/BookDemoModal";
+import { BrandLogo } from "@/components/BrandLogo";
 
 const navLinks = [
   { label: "Platform", href: "/#features" },
@@ -30,14 +31,8 @@ export function Navbar() {
     <>
       <nav className="fixed top-0 left-0 right-0 z-50 border-b border-border/70 bg-background/85 backdrop-blur-xl">
         <div className="container mx-auto flex h-16 items-center justify-between px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 border border-primary/20 text-primary transition-colors group-hover:bg-primary/15 group-hover:border-primary/40">
-              <Briefcase className="h-4.5 w-4.5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-base font-extrabold tracking-tight text-foreground leading-none">IntelliHire</span>
-              <span className="text-[10px] text-muted-foreground/80 font-mono tracking-wider uppercase mt-0.5">Hiring Intelligence</span>
-            </div>
+          <Link to="/" className="flex items-center group" aria-label="Ingenium Home">
+            <BrandLogo size="sm" imgClassName="sm:h-8" />
           </Link>
 
           {/* Clean enterprise flat navigation */}
@@ -87,7 +82,7 @@ export function Navbar() {
                   className="h-8 text-xs font-medium border-border/70 hover:bg-secondary/60"
                   onClick={() => setDemoOpen(true)}
                 >
-                  <Calendar className="h-3.5 w-3.5 mr-1.5 text-primary" /> Request Demo
+                  <Calendar className="h-3.5 w-3.5 mr-1.5 text-foreground dark:text-primary" /> Request Demo
                 </Button>
                 <Link to="/auth">
                   <Button variant="ghost" size="sm" className="h-8 text-xs font-semibold">
@@ -132,7 +127,7 @@ export function Navbar() {
                     }}
                     className="w-full text-xs font-semibold h-9 gap-1.5"
                   >
-                    <Calendar className="w-3.5 h-3.5 text-primary" /> Book a Demo
+                    <Calendar className="w-3.5 h-3.5 text-foreground dark:text-primary" /> Book a Demo
                   </Button>
                   {user ? (
                     <Button variant="destructive" size="sm" className="w-full font-semibold h-9" onClick={handleSignOut}>

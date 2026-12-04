@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Navbar } from "@/components/Navbar";
+import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import {
   Users,
@@ -41,8 +42,8 @@ const getStatusConfig = (
   if (autoSubmitted) {
     return {
       label: "Auto-submitted",
-      dotClass: "bg-purple-600 dark:bg-purple-400",
-      textClass: "text-purple-700 dark:text-purple-300",
+      dotClass: "bg-amber-600 dark:bg-amber-400",
+      textClass: "text-amber-700 dark:text-amber-300",
     };
   }
   if (isExpired) {
@@ -70,8 +71,8 @@ const getStatusConfig = (
     case "in_progress":
       return {
         label: "In progress",
-        dotClass: "bg-sky-600 dark:bg-sky-400",
-        textClass: "text-sky-700 dark:text-sky-300",
+        dotClass: "bg-foreground dark:bg-primary",
+        textClass: "text-foreground dark:text-primary",
       };
     case "pending":
     case "scheduled":
@@ -257,7 +258,8 @@ export default function Dashboard() {
   if (authLoading || loading) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <BrandLogo variant="symbol" size="lg" />
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         <span className="text-xs text-muted-foreground">Loading talent operations console...</span>
       </div>
     );
@@ -320,7 +322,7 @@ export default function Dashboard() {
             <div className="bg-card p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-medium text-muted-foreground">In Progress</span>
-                <Clock className="h-3.5 w-3.5 text-sky-400/80" />
+                <Clock className="h-3.5 w-3.5 text-foreground/70 dark:text-primary/80" />
               </div>
               <div className="mt-2.5">
                 <div className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">
@@ -375,7 +377,7 @@ export default function Dashboard() {
             <div className="bg-card p-4 flex flex-col justify-between col-span-2 md:col-span-4 lg:col-span-1">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-medium text-muted-foreground">Auto-Submitted</span>
-                <Timer className="h-3.5 w-3.5 text-purple-400/80" />
+                <Timer className="h-3.5 w-3.5 text-foreground/70 dark:text-primary/80" />
               </div>
               <div className="mt-2.5">
                 <div className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground tabular-nums">

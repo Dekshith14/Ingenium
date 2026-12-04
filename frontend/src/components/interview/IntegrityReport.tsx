@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useAuthorizedVideoUrl } from "@/hooks/useAuthorizedVideoUrl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -98,7 +99,7 @@ export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: In
   const getEventIcon = (type: string) => {
     switch (type) {
       case "TAB_SWITCH":
-        return <Layers className="w-3.5 h-3.5 text-indigo-500" />;
+        return <Layers className="w-3.5 h-3.5 text-foreground dark:text-primary" />;
       case "FACE_ABSENT":
         return <Eye className="w-3.5 h-3.5 text-rose-500" />;
       case "MULTIPLE_FACES":
@@ -123,6 +124,8 @@ export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: In
         return <Badge variant="outline" className="text-[9px] py-0">LOW</Badge>;
     }
   };
+
+  const { src: authorizedVideoSrc } = useAuthorizedVideoUrl(videoUrl);
 
   const isTerminated = session?.status === "terminated_violation";
 
@@ -206,10 +209,10 @@ export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: In
         )}
 
         {/* Candidate Video Proctoring Recording */}
-        {videoUrl && (
+        {videoUrl && authorizedVideoSrc && (
           <div className="space-y-2 pt-2">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <Video className="w-3.5 h-3.5 text-indigo-500" />
+              <Video className="w-3.5 h-3.5 text-foreground dark:text-primary" />
               Proctoring Session Video Recording
             </h4>
             <div className="relative aspect-video max-w-xl mx-auto rounded-xl overflow-hidden bg-black border border-border/60 shadow-md">
@@ -217,7 +220,7 @@ export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: In
                 controls
                 playsInline
                 className="w-full h-full object-contain"
-                src={videoUrl.startsWith("http") ? videoUrl : `${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000"}${videoUrl}`}
+                src={authorizedVideoSrc}
               />
             </div>
           </div>
@@ -226,7 +229,7 @@ export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: In
         {/* Audit Trail Timeline */}
         <div className="space-y-2 pt-1">
           <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-indigo-500" />
+            <Clock className="w-3.5 h-3.5 text-foreground dark:text-primary" />
             Chronological Audit Trail
           </h4>
 

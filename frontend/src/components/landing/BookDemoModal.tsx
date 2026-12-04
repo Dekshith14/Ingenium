@@ -49,11 +49,11 @@ export function BookDemoModal({ open, onOpenChange }: BookDemoModalProps) {
         <div className="p-6 sm:p-7 border-b border-border/50 bg-gradient-to-br from-primary/10 via-transparent to-transparent">
           <div className="flex items-center gap-2 mb-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-primary/15 text-primary border border-primary/25">
-              <Sparkles className="w-3 h-3" /> Enterprise Technical Hiring Intelligence
+              <Sparkles className="w-3 h-3" /> Ingenium Interview Intelligence
             </span>
           </div>
           <DialogTitle className="text-xl sm:text-2xl font-bold tracking-tight">
-            See the Platform in Action
+            See Ingenium in Action
           </DialogTitle>
           <DialogDescription className="text-xs sm:text-sm text-muted-foreground mt-1">
             Experience real-time adaptive questioning, automated sandbox evaluation, anti-cheat video verification, and executive dossier exports.

@@ -316,7 +316,7 @@ export function ProctoringVideoMockup({ statusText = "Live Video Stream • 0 St
               type="button"
               onClick={enableLiveCamera}
               disabled={cameraLoading}
-              className="flex items-center gap-1.5 bg-cyan-500/90 hover:bg-cyan-400 text-slate-950 px-2.5 py-1.5 rounded-md text-[10px] font-bold transition-all cursor-pointer shadow-lg active:scale-95 border border-cyan-300/40"
+              className="flex items-center gap-1.5 bg-white hover:bg-white/90 text-[#252429] dark:bg-primary dark:hover:bg-[#d8eb86] dark:text-[#252429] px-2.5 py-1.5 rounded-md text-[10px] font-bold transition-all cursor-pointer shadow-lg active:scale-95 border border-white/40 dark:border-primary/40"
               title="Test real webcam inside this preview"
             >
               <Camera className="w-3.5 h-3.5" />
@@ -337,7 +337,7 @@ export function ProctoringVideoMockup({ statusText = "Live Video Stream • 0 St
 
         {/* Bottom Left: Confidence & Gaze Gauge */}
         <div className="absolute bottom-2.5 left-2.5 flex items-center gap-2 bg-black/80 backdrop-blur-md px-2.5 py-1 rounded-md border border-white/10 text-[9px] text-slate-200 font-mono shadow-sm pointer-events-none">
-          <Activity className="w-3 h-3 text-cyan-400" />
+          <Activity className="w-3 h-3 text-primary" />
           <span>{cameraActive ? "Local Camera Feed" : "Iris Gaze: Screen Normal (98%)"}</span>
         </div>
       </div>

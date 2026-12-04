@@ -22,6 +22,7 @@ import { PreInterviewCheck } from "@/components/interview/PreInterviewCheck";
 import { ProctoringOverlay } from "@/components/interview/ProctoringOverlay";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NetworkStatusBanner } from "@/components/interview/NetworkStatusBanner";
+import { BrandLogo } from "@/components/BrandLogo";
 
 const typeIcons: Record<string, any> = {
   technical: Lightbulb,
@@ -54,8 +55,8 @@ const phaseConfig: Record<number, { label: string; icon: any; color: string; bgC
   1: {
     label: "Technical Round",
     icon: Keyboard,
-    color: "text-blue-400",
-    bgColor: "bg-blue-500/10",
+    color: "text-foreground dark:text-primary",
+    bgColor: "bg-primary/20 dark:bg-primary/15",
     description: "Read the technical question and type your answer",
     questionType: "technical",
   },
@@ -790,16 +791,18 @@ export default function CandidateInterview() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
         <NetworkStatusBanner />
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <BrandLogo variant="symbol" size="lg" />
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
       </div>
     );
   }
 
   if (!token || !interview) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center px-4">
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4">
+        <BrandLogo size="md" className="items-center mb-6" />
         <div className="text-center">
           <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
           <h2 className="text-lg font-semibold mb-2">Invalid Interview Link</h2>
@@ -814,6 +817,7 @@ export default function CandidateInterview() {
     const isEarly = scheduleStatus === "not_started";
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4">
+        <BrandLogo size="md" className="items-center mb-6" />
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -861,6 +865,7 @@ export default function CandidateInterview() {
   if (submitted) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4">
+        <BrandLogo size="md" className="items-center mb-6" />
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -900,7 +905,7 @@ export default function CandidateInterview() {
           <div className="pt-4 space-y-2">
             <div className="h-px bg-border/60 w-full" />
             <p className="text-[11px] font-mono text-muted-foreground/60 uppercase tracking-wider">
-              IntelliHire Assessment Platform
+              Ingenium Assessment Platform
             </p>
           </div>
         </motion.div>
@@ -914,15 +919,7 @@ export default function CandidateInterview() {
       <div className="min-h-screen bg-background flex flex-col">
         <NetworkStatusBanner />
         <div className="h-16 border-b border-border/70 bg-background/90 backdrop-blur-xl flex items-center justify-between px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 border border-primary/20 text-primary">
-              <Brain className="h-4 w-4" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-black tracking-tight text-foreground leading-none">IntelliHire</span>
-              <span className="text-[9px] text-muted-foreground font-mono uppercase tracking-wider mt-0.5">Secure Candidate Assessment</span>
-            </div>
-          </div>
+          <BrandLogo size="sm" subtitle="Secure Candidate Assessment" />
           <div className="flex items-center gap-2">
             <ThemeToggle />
           </div>
@@ -998,15 +995,7 @@ export default function CandidateInterview() {
       <div className="min-h-screen bg-background flex flex-col">
         <NetworkStatusBanner />
         <div className="h-16 border-b border-border/70 bg-background/90 backdrop-blur-xl flex items-center justify-between px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 border border-primary/20 text-primary">
-              <Brain className="h-4 w-4" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-black tracking-tight text-foreground leading-none">IntelliHire</span>
-              <span className="text-[9px] text-muted-foreground font-mono uppercase tracking-wider mt-0.5">Assessment Overview</span>
-            </div>
-          </div>
+          <BrandLogo size="sm" subtitle="Assessment Overview" />
           <ThemeToggle />
         </div>
         <div className="flex-1 flex items-center justify-center px-4 py-12">
@@ -1089,20 +1078,27 @@ export default function CandidateInterview() {
 
   if (showSystemCheck) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
-        {isProctoringActive ? (
-          <PreInterviewCheck
-            interview={interview}
-            inviteToken={token!}
-            onComplete={handleSystemCheckComplete}
-            onDeny={() => {
-              setShowSystemCheck(false);
-              setShowStart(true);
-            }}
-          />
-        ) : (
-          <SystemCheck onComplete={handleSystemCheckComplete} />
-        )}
+      <div className="min-h-screen bg-background flex flex-col">
+        <NetworkStatusBanner />
+        <div className="h-16 border-b border-border/70 bg-background/90 backdrop-blur-xl flex items-center justify-between px-6">
+          <BrandLogo size="sm" subtitle="Device & Proctoring Verification" />
+          <ThemeToggle />
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center p-4">
+          {isProctoringActive ? (
+            <PreInterviewCheck
+              interview={interview}
+              inviteToken={token!}
+              onComplete={handleSystemCheckComplete}
+              onDeny={() => {
+                setShowSystemCheck(false);
+                setShowStart(true);
+              }}
+            />
+          ) : (
+            <SystemCheck onComplete={handleSystemCheckComplete} />
+          )}
+        </div>
       </div>
     );
   }
@@ -1114,12 +1110,7 @@ export default function CandidateInterview() {
     return (
       <div className="min-h-screen bg-background flex flex-col">
         <div className="h-14 border-b border-border/50 bg-background/80 backdrop-blur-xl flex items-center justify-between px-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-              <Brain className="h-4 w-4 text-primary" />
-            </div>
-            <span className="text-base font-bold tracking-tight text-foreground">InterviewAI</span>
-          </div>
+          <BrandLogo size="sm" />
           <div className="flex items-center gap-1.5 text-sm">
             <Clock className="h-3.5 w-3.5 text-primary" />
             <span className="font-mono font-semibold text-xs">{formatTime(elapsed)}</span>
@@ -1335,12 +1326,7 @@ export default function CandidateInterview() {
       {/* Header */}
       {/* Header bar */}
       <div className="h-14 border-b border-border/50 bg-background/80 backdrop-blur-xl flex items-center justify-between px-3 sm:px-4">
-        <div className="flex items-center gap-2 sm:gap-2.5">
-          <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-primary/10">
-            <Brain className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-primary" />
-          </div>
-          <span className="text-sm sm:text-base font-bold tracking-tight text-foreground">InterviewAI</span>
-        </div>
+        <BrandLogo size="sm" />
 
         {/* Phase badge */}
         <div className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full ${phaseCfg.bgColor} border border-current/10`}>
@@ -1367,7 +1353,7 @@ export default function CandidateInterview() {
         {/* Phase 1 segment */}
         <div className="relative" style={{ width: `${(p1End / total) * 100}%` }}>
           <div
-            className="h-full bg-blue-500 transition-all duration-300"
+            className="h-full bg-primary transition-all duration-300"
             style={{
               width: currentIdx < p1End
                 ? `${((currentIdx + 1) / p1End) * 100}%`

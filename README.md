@@ -1,4 +1,4 @@
-# IntelliHire — AI-Powered Technical Hiring Intelligence Platform
+# Ingenium — AI-Powered Interview & Talent Intelligence Platform
 
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-18+-61DAFB.svg?logo=react&logoColor=black)](https://react.dev)
@@ -6,7 +6,9 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-An end-to-end, enterprise-ready technical hiring intelligence platform that automates live technical screening, evaluates code execution and algorithmic complexity in sandboxed environments, monitors real-time proctoring integrity, and generates evidence-based hiring dossiers for recruitment teams.
+> **Interview Smarter. Hire Better.**
+
+Ingenium is an AI-powered recruitment and interview intelligence platform that automates candidate screening, technical interviews, behavioural assessments and coding evaluations, helping organisations make faster and more informed hiring decisions.
 
 ---
 

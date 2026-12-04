@@ -56,6 +56,7 @@ from evaluation_service import (  # type: ignore
 )
 from adaptive_engine import execute_adaptive_turn  # type: ignore
 from coding_evaluator import CodingEvaluator  # type: ignore
+from storage import LocalStorageProvider, get_storage_provider  # type: ignore
 from models import (  # type: ignore
     AIInterviewRequest,
     Base,
@@ -107,29 +108,44 @@ from coding_evaluator import CodingEvaluator  # type: ignore
 # App init
 # ─────────────────────────────────────────────
 
-app = FastAPI(title="IntelliHire Local API", version="1.0.0")
+app = FastAPI(title="Ingenium API", version="1.0.0")
+
+# Compute allowed CORS origins dynamically
+allowed_origins = [
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+    "http://localhost:8081",
+    "http://127.0.0.1:8081",
+    "http://localhost:8082",
+    "http://127.0.0.1:8082",
+    "http://localhost:8083",
+    "http://127.0.0.1:8083",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
+if getattr(settings, "FRONTEND_ORIGIN", None):
+    for origin in settings.FRONTEND_ORIGIN.split(","):
+        cleaned = origin.strip().rstrip("/")
+        if cleaned and cleaned not in allowed_origins:
+            allowed_origins.append(cleaned)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:8080",
-        "http://127.0.0.1:8080",
-        "http://localhost:8081",
-        "http://127.0.0.1:8081",
-        "http://localhost:8082",
-        "http://127.0.0.1:8082",
-        "http://localhost:8083",
-        "http://127.0.0.1:8083",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=allowed_origins,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["*"],
 )
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "timestamp": datetime.now(timezone.utc).isoformat()}
+
 
 
 @app.middleware("http")
@@ -149,7 +165,7 @@ async def log_requests(request: Request, call_next):
             f.write("\n----------------------------\n")
         
         # Determine safe CORS origin for error responses
-        safe_origin = origin if origin else "http://localhost:8081"
+        safe_origin = origin if origin else settings.primary_frontend_origin
         return JSONResponse(
             status_code=500,
             content={
@@ -173,7 +189,7 @@ async def global_exception_handler(request: Request, exc: Exception):
         f.write(err_trace)
         f.write("\n----------------------------\n")
     origin = request.headers.get("origin")
-    safe_origin = origin if origin else "http://localhost:8081"
+    safe_origin = origin if origin else settings.primary_frontend_origin
     return JSONResponse(
         status_code=500,
         content={
@@ -190,18 +206,18 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 @app.on_event("startup")
 async def startup():
-    """Create all tables on first run (idempotent)."""
+    """Validate production security settings and create tables on first run (idempotent)."""
+    settings.validate_production_settings()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    print(f"!!! Validation Error on {request.url}: {exc.errors()}")
-    print(f"Body: {await request.body()}")
+    print(f"!!! Validation Error on {request.url.path}: {exc.errors()}")
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": exc.errors(), "body": str(await request.body())},
+        content={"detail": exc.errors()},
     )
 
 
@@ -1379,9 +1395,6 @@ async def get_proctoring_events(
 
 # ── video recording upload & stream ─────────────────────
 
-RECORDINGS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recordings")
-os.makedirs(RECORDINGS_DIR, exist_ok=True)
-
 
 @app.post("/rest/v1/proctoring/video/upload")
 async def upload_proctoring_video(
@@ -1395,10 +1408,14 @@ async def upload_proctoring_video(
     if str(interview.id) != str(interview_id):
         raise HTTPException(403, "Token does not match interview")
 
-    file_path = os.path.join(RECORDINGS_DIR, f"{interview_id}.webm")
+    storage = get_storage_provider()
+    storage_key = f"{interview_id}.webm"
     contents = await video.read()
-    with open(file_path, "wb") as f:
-        f.write(contents)
+    await storage.upload(
+        storage_key,
+        contents,
+        content_type=video.content_type or "video/webm",
+    )
 
     # Update interview record
     interview.video_url = f"/rest/v1/proctoring/video/{interview_id}"
@@ -1414,14 +1431,62 @@ async def get_proctoring_video(
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
     x_invite_token: Optional[str] = Header(None),
-    token: Optional[str] = Query(None),
 ):
-    """Stream or serve the stored proctoring video recording."""
-    file_path = os.path.join(RECORDINGS_DIR, f"{interview_id}.webm")
-    if not os.path.exists(file_path):
-        raise HTTPException(404, "Recording not found")
+    """Stream or serve the stored proctoring video recording (recruiter owner or candidate token)."""
+    if not current_user and not x_invite_token:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Authentication or invite token required",
+        )
 
-    return FileResponse(file_path, media_type="video/webm", filename=f"proctoring_{interview_id}.webm")
+    if current_user:
+        try:
+            uuid.UUID(str(interview_id))
+        except ValueError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Interview not found")
+
+        result = await db.execute(select(Interview).where(Interview.id == interview_id))
+        interview = result.scalar_one_or_none()
+        if not interview:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Interview not found")
+        if interview.user_id != current_user.id:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Not authorized to access this recording",
+            )
+    else:
+        token_interview = await _resolve_invite_token(db, x_invite_token)
+        if str(token_interview.id) != str(interview_id):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Token does not match interview",
+            )
+
+    storage = get_storage_provider()
+    storage_key = f"{interview_id}.webm"
+
+    if isinstance(storage, LocalStorageProvider):
+        file_path = storage.get_file_path(storage_key)
+        if not file_path.is_file():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
+        return FileResponse(
+            str(file_path),
+            media_type="video/webm",
+            filename=f"proctoring_{interview_id}.webm",
+        )
+
+    try:
+        data = await storage.download(storage_key)
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
+
+    return FastAPIResponse(
+        content=data,
+        media_type="video/webm",
+        headers={
+            "Content-Disposition": f'inline; filename="proctoring_{interview_id}.webm"'
+        },
+    )
 
 
 # ═════════════════════════════════════════════
@@ -2201,11 +2266,11 @@ async def score_answers_endpoint(
                 "recommendation": evaluation.get("recommendation", "not_recommend"),
                 "summary": evaluation.get("summary", ""),
                 "categories": evaluation.get("categories", {}),
-                "dossier_url": f"https://intellihire.ai/results?id={interview.id}",
+                "dossier_url": f"{settings.primary_frontend_origin}/results?id={interview.id}",
                 "completed_at": datetime.now(timezone.utc).isoformat(),
             }
             async with httpx.AsyncClient(timeout=10.0) as client:
-                headers = {"Content-Type": "application/json", "User-Agent": "IntelliHire-ATS-Webhook/1.0"}
+                headers = {"Content-Type": "application/json", "User-Agent": "Ingenium-ATS-Webhook/1.0"}
                 if memory.get("ats_secret"):
                     headers["X-Webhook-Secret"] = str(memory.get("ats_secret"))
                 resp = await client.post(callback_url, json=outbound_data, headers=headers)
@@ -2307,11 +2372,11 @@ async def evaluate_interview_endpoint(
                 "recommendation": evaluation.get("recommendation", "not_recommend"),
                 "summary": evaluation.get("summary", ""),
                 "categories": evaluation.get("categories", {}),
-                "dossier_url": f"https://intellihire.ai/results?id={interview.id}",
+                "dossier_url": f"{settings.primary_frontend_origin}/results?id={interview.id}",
                 "completed_at": datetime.now(timezone.utc).isoformat(),
             }
             async with httpx.AsyncClient(timeout=10.0) as client:
-                headers = {"Content-Type": "application/json", "User-Agent": "IntelliHire-ATS-Webhook/1.0"}
+                headers = {"Content-Type": "application/json", "User-Agent": "Ingenium-ATS-Webhook/1.0"}
                 if memory.get("ats_secret"):
                     headers["X-Webhook-Secret"] = str(memory.get("ats_secret"))
                 resp = await client.post(callback_url, json=outbound_data, headers=headers)
@@ -3607,7 +3672,7 @@ async def ats_candidate_stage_webhook_endpoint(
         print(f"[ATS WEBHOOK WARN] Automated question generation fallback: {e}")
 
     # 7. Formulate Candidate Invite Link
-    base_url = "http://localhost:8080"
+    base_url = settings.primary_frontend_origin
     invite_link = f"{base_url}/take-interview?token={invite_token}"
 
     return {

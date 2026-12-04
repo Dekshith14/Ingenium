@@ -93,11 +93,11 @@ export function ExecutiveDossierMockup() {
         /* Rubric Breakdown Tab */
         <div className="my-auto space-y-2 py-1">
           {[
-            { label: "Technical Competency", weight: "35%", score: 92, col: "bg-cyan-400" },
-            { label: "Coding Problem Solving", weight: "25%", score: 85, col: "bg-blue-400" },
-            { label: "System Architecture", weight: "15%", score: 90, col: "bg-purple-400" },
+            { label: "Technical Competency", weight: "35%", score: 92, col: "bg-primary" },
+            { label: "Coding Problem Solving", weight: "25%", score: 85, col: "bg-primary/80" },
+            { label: "System Architecture", weight: "15%", score: 90, col: "bg-primary/65" },
             { label: "Communication & Clarity", weight: "10%", score: 88, col: "bg-emerald-400" },
-            { label: "Behavioral & Leadership", weight: "10%", score: 84, col: "bg-pink-400" },
+            { label: "Behavioral & Leadership", weight: "10%", score: 84, col: "bg-slate-400" },
           ].map((item, idx) => (
             <div key={idx} className="space-y-0.5">
               <div className="flex items-center justify-between text-[10px]">

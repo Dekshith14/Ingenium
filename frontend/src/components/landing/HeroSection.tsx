@@ -22,7 +22,7 @@ export function HeroSection() {
           className="inline-flex items-center gap-2 rounded-md border border-border/60 bg-secondary/40 px-3.5 py-1 text-xs font-medium text-muted-foreground mb-6"
         >
           <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-          Autonomous Technical Hiring Intelligence
+          Ingenium — Beyond Interviews. Discover Potential.
         </motion.div>
 
         <motion.h1
@@ -31,9 +31,7 @@ export function HeroSection() {
           transition={{ duration: 0.5, delay: 0.08 }}
           className="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight leading-[1.15] mb-6 text-foreground"
         >
-          Calibrated Technical Interviews.
-          <br />
-          <span className="text-primary">Defensible Hiring Decisions.</span>
+          Transform the Way You Hire.
         </motion.h1>
 
         <motion.p
@@ -42,7 +40,7 @@ export function HeroSection() {
           transition={{ duration: 0.5, delay: 0.16 }}
           className="mx-auto max-w-2xl text-base sm:text-lg text-muted-foreground mb-10 leading-relaxed font-normal"
         >
-          Conduct adaptive technical interviews with context-aware dialogue, sandboxed Monaco code execution, and tamper-proof proctoring audit trails.
+          From intelligent candidate screening to AI-powered technical and behavioural interviews, Ingenium helps you discover, evaluate and hire exceptional talent.
         </motion.p>
 
         <motion.div

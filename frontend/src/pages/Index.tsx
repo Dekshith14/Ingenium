@@ -1,9 +1,11 @@
 import React, { useState } from "react";
 import { Navbar } from "@/components/Navbar";
+import { BrandLogo } from "@/components/BrandLogo";
+import { BRANDING } from "@/config/branding";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
 import { FlowSection } from "@/components/landing/FlowSection";
 import { BookDemoModal } from "@/components/landing/BookDemoModal";
-import { Brain, ShieldCheck, Mail, ArrowRight, Calendar, Sparkles, Building2, Lock, CheckCircle2 } from "lucide-react";
+import { Calendar } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 
@@ -30,18 +32,13 @@ const Index = () => {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-12">
             {/* Column 1: Brand & Positioning */}
             <div className="md:col-span-1 space-y-3">
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                  <Brain className="h-4 w-4" />
-                </div>
-                <span className="font-bold text-lg tracking-tight">IntelliHire</span>
-              </div>
+              <BrandLogo size="md" showTagline />
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Autonomous technical hiring intelligence platform for engineering organizations, talent leaders, and recruitment agencies.
+                {BRANDING.supportingDescription}
               </p>
               <div className="pt-1 flex items-center gap-2 text-[11px] text-muted-foreground font-mono">
                 <span className="inline-block w-2 h-2 rounded-full bg-emerald-400" />
-                <span>Enterprise API Online</span>
+                <span>Ingenium Platform Online</span>
               </div>
             </div>
 
@@ -87,11 +84,11 @@ const Index = () => {
           </div>
 
           <div className="pt-8 border-t border-border/30 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
-            <p>© 2026 IntelliHire Inc. All rights reserved. Precision hiring intelligence.</p>
+            <p>© 2026 {BRANDING.productName}. All rights reserved. {BRANDING.tagline}</p>
             <div className="flex items-center gap-6 text-[11px]">
-              <span className="hover:text-foreground transition-colors cursor-pointer">SOC-2 Type II Certified</span>
-              <span className="hover:text-foreground transition-colors cursor-pointer">GDPR / Candidate Privacy Compliant</span>
-              <span className="hover:text-foreground transition-colors cursor-pointer">Security Whitepaper</span>
+              <span className="hover:text-foreground transition-colors cursor-pointer">Candidate Privacy</span>
+              <span className="hover:text-foreground transition-colors cursor-pointer">Proctoring Integrity</span>
+              <span className="hover:text-foreground transition-colors cursor-pointer">Security Overview</span>
             </div>
           </div>
         </div>

@@ -555,7 +555,7 @@ async def generate_follow_up_question(
         guidance = "Candidate made an error or misconception. Ask a constructive guiding question helping them reconsider the scenario without being adversarial."
 
     prompt = (
-        f"You are Xevyte AI, conducting a live {state.round} interview with {candidate_name}.\n"
+        f"You are Ingenium AI, conducting a live {state.round} interview with {candidate_name}.\n"
         f"Primary Question: {active_question.get('text', '')}\n"
         f"Candidate's Answer:\n{last_answer}\n\n"
         f"STRATEGY: {guidance}\n"
@@ -679,7 +679,7 @@ async def execute_adaptive_turn(
         if round_clean == "technical":
             intro_msg = (
                 f"Hello {candidate_name}, welcome to your technical interview for the {job_role} position. "
-                f"I'm Xevyte AI, and I'll be guiding our discussion today. Let's begin: {active_q['text']}"
+                f"I'm Ingenium AI, and I'll be guiding our discussion today. Let's begin: {active_q['text']}"
             )
         else:
             intro_msg = (

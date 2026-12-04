@@ -9,6 +9,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { executeCode, submitCodingSolution } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
+import { BrandLogo } from "@/components/BrandLogo";
 
 interface TestCase {
   input: string;
@@ -163,11 +164,12 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
   };
 
   return (
-    <div className="flex flex-col h-screen bg-[#090d16] text-slate-100 overflow-hidden font-sans">
+    <div className="flex flex-col h-screen bg-[#252429] text-[#f8f7f3] overflow-hidden font-sans">
       {/* Precision IDE Header */}
-      <header className="h-14 border-b border-slate-800/80 flex items-center justify-between px-5 bg-[#0e1424]/90 backdrop-blur-md">
+      <header className="h-14 border-b border-white/10 flex items-center justify-between px-5 bg-[#2b2a30]/95 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className="bg-primary/10 border border-primary/25 p-1.5 rounded-lg text-primary">
+          <BrandLogo variant="symbol" theme="dark" size="sm" />
+          <div className="bg-primary/10 border border-primary/25 p-1.5 rounded-lg text-primary hidden sm:flex">
             <Code2 className="h-4.5 w-4.5" />
           </div>
           <div>
@@ -258,7 +260,7 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
       <main className="flex-1 flex overflow-hidden">
         {/* Left Panel: Description */}
         <div className="w-1/3 border-r border-slate-800/80 flex flex-col bg-[#0b0f19]">
-          <div className="flex border-b border-slate-800 bg-[#0e1424]/60">
+          <div className="flex border-b border-white/10 bg-[#2b2a30]/80">
             <button 
               onClick={() => setActiveTab("description")}
               className={`flex-1 py-2.5 text-xs font-bold uppercase tracking-wider transition-all ${activeTab === "description" ? "bg-slate-800/60 text-primary border-b-2 border-primary" : "text-slate-400 hover:text-slate-200"}`}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BRANDING } from "@/config/branding";
 
 export function ThemeToggle() {
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -22,6 +23,18 @@ export function ThemeToggle() {
       root.classList.add("dark");
     }
     localStorage.setItem("theme", theme);
+
+    const faviconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (faviconEl) {
+      faviconEl.href = BRANDING.favicon[theme];
+    }
+    const themeColorEl = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColorEl) {
+      themeColorEl.content =
+        theme === "light"
+          ? BRANDING.metadata.themeColorLight
+          : BRANDING.metadata.themeColorDark;
+    }
   }, [theme]);
 
   const toggleTheme = () => {
@@ -38,9 +51,9 @@ export function ThemeToggle() {
       aria-label="Toggle Black and White Theme"
     >
       {theme === "dark" ? (
-        <Sun className="h-4 w-4 text-amber-400 transition-transform hover:rotate-45" />
+        <Sun className="h-4 w-4 text-primary transition-transform hover:rotate-45" />
       ) : (
-        <Moon className="h-4 w-4 text-indigo-500 transition-transform hover:-rotate-12" />
+        <Moon className="h-4 w-4 text-foreground transition-transform hover:-rotate-12" />
       )}
     </Button>
   );

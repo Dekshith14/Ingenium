@@ -9,7 +9,7 @@
  */
 import { supabase, createClient, getStoredToken } from "@/integrations/backend/client";
 
-const BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+const BASE = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 // ── Candidate client (token-based, no JWT) ─────────────────────────────────
 

@@ -27,8 +27,16 @@ __pycache__/
 .venv/
 venv/
 *.db
+*.sqlite
+*.sqlite3
 *.class
 *.exe
+
+# App recordings & local debug artifacts
+backend/recordings/
+crash.log
+uvicorn_log.txt
+debug-*.log
 
 # Editor directories and files
 .vscode/*
