@@ -141,7 +141,7 @@ AI_Interview_platform/
 
 ## 🧪 Testing & Verification
 
-Run tests to verify the algorithmic complexity analyzer and scoring integrity:
+Run tests to verify the algorithmic complexity and scoring integrity:
 
 ```bash
 # Test Big-O static complexity analyzer
