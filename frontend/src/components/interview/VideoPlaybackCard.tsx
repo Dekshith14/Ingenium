@@ -34,6 +34,7 @@ export function VideoPlaybackCard({
   const [duration, setDuration] = useState(0);
   const [hasError, setHasError] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const resolvingDurationRef = useRef(false);
 
   const rawPath = videoUrl || `/rest/v1/proctoring/video/${interviewId}`;
   const { src: resolvedUrl, fetchError } = useAuthorizedVideoUrl(rawPath);
@@ -59,14 +60,44 @@ export function VideoPlaybackCard({
   };
 
   const handleTimeUpdate = () => {
-    if (videoRef.current) {
-      setCurrentTime(videoRef.current.currentTime);
+    const v = videoRef.current;
+    if (!v) return;
+    if (resolvingDurationRef.current) {
+      if (Number.isFinite(v.duration) && v.duration > 0) {
+        setDuration(v.duration);
+      }
+      resolvingDurationRef.current = false;
+      v.currentTime = 0;
+      setCurrentTime(0);
+      return;
     }
+    setCurrentTime(v.currentTime);
   };
 
   const handleLoadedMetadata = () => {
-    if (videoRef.current) {
-      setDuration(videoRef.current.duration || durationSeconds || 0);
+    const v = videoRef.current;
+    if (!v) return;
+    if (Number.isFinite(v.duration) && v.duration > 0) {
+      setDuration(v.duration);
+    } else if (v.duration === Infinity) {
+      // Chrome MediaRecorder WebM blobs omit EBML duration; seek once to resolve real duration
+      resolvingDurationRef.current = true;
+      v.currentTime = 1e7;
+    } else if (durationSeconds && Number.isFinite(durationSeconds)) {
+      setDuration(durationSeconds);
+    }
+  };
+
+  const handleDurationChange = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (Number.isFinite(v.duration) && v.duration > 0) {
+      setDuration(v.duration);
+      if (resolvingDurationRef.current) {
+        resolvingDurationRef.current = false;
+        v.currentTime = 0;
+        setCurrentTime(0);
+      }
     }
   };
 
@@ -87,7 +118,7 @@ export function VideoPlaybackCard({
   };
 
   const formatTime = (s: number) => {
-    if (isNaN(s)) return "00:00";
+    if (!Number.isFinite(s) || s < 0) return "00:00";
     const m = Math.floor(s / 60);
     const secs = Math.floor(s % 60);
     return `${String(m).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -121,6 +152,7 @@ export function VideoPlaybackCard({
             src={resolvedUrl}
             onTimeUpdate={handleTimeUpdate}
             onLoadedMetadata={handleLoadedMetadata}
+            onDurationChange={handleDurationChange}
             onEnded={() => setIsPlaying(false)}
             onError={() => setHasError(true)}
             playsInline
@@ -156,8 +188,8 @@ export function VideoPlaybackCard({
             <input
               type="range"
               min={0}
-              max={duration || 100}
-              value={currentTime}
+              max={Number.isFinite(duration) && duration > 0 ? duration : 100}
+              value={Math.min(currentTime, Number.isFinite(duration) && duration > 0 ? duration : 100)}
               onChange={handleSeek}
               className="w-full h-1.5 bg-secondary rounded-lg appearance-none cursor-pointer accent-emerald-400"
             />

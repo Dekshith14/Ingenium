@@ -685,7 +685,7 @@ export default function CandidateInterview() {
         if (isProctoringActive) {
           if (videoBlob && token) {
             try {
-              await withTimeout(uploadProctoringVideo(targetId, videoBlob, token), 12000, "video-upload");
+              await withTimeout(uploadProctoringVideo(targetId, videoBlob, token), 30000, "video-upload");
             } catch (vErr) {
               console.warn("Video upload on submit error:", vErr);
             }

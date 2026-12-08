@@ -315,27 +315,41 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
   // ── Camera setup & Local Video Recording ───────────────────────────────────
 
   const startCamera = useCallback(async () => {
-    const requestStream = async (): Promise<MediaStream> => {
+    const requestWithAudioFallback = async (): Promise<MediaStream> => {
       try {
         return await navigator.mediaDevices.getUserMedia({
           video: { width: 480, height: 360, facingMode: "user" },
-          audio: false,
+          audio: true,
         });
       } catch (err: any) {
-        // Retry once if webcam is still releasing from PreInterviewCheck
+        // Retry once if webcam is still releasing from PreInterviewCheck, or fall back to video-only if mic fails
         if (err?.name === "NotReadableError" || err?.name === "AbortError") {
           await new Promise((r) => setTimeout(r, 350));
+          try {
+            return await navigator.mediaDevices.getUserMedia({
+              video: { width: 480, height: 360, facingMode: "user" },
+              audio: true,
+            });
+          } catch {
+            // Fall through to video-only
+          }
+        }
+        if (err?.name !== "NotAllowedError") {
           return await navigator.mediaDevices.getUserMedia({
             video: { width: 480, height: 360, facingMode: "user" },
             audio: false,
           });
         }
-        throw err;
+        // Check if video-only works when mic permission was the blocker
+        return await navigator.mediaDevices.getUserMedia({
+          video: { width: 480, height: 360, facingMode: "user" },
+          audio: false,
+        });
       }
     };
 
     try {
-      const stream = await requestStream();
+      const stream = await requestWithAudioFallback();
       if (!activeRef.current) {
         stream.getTracks().forEach((t) => t.stop());
         return;
@@ -361,7 +375,16 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
           mimeType = "video/mp4";
         }
         recorderMimeTypeRef.current = mimeType;
-        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        let recorder: MediaRecorder;
+        try {
+          recorder = new MediaRecorder(stream, {
+            ...(mimeType ? { mimeType } : {}),
+            videoBitsPerSecond: 250000,
+            audioBitsPerSecond: 64000,
+          });
+        } catch {
+          recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        }
         recorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) {
             recordedChunksRef.current.push(e.data);

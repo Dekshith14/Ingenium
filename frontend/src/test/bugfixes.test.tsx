@@ -32,6 +32,7 @@ vi.mock("@/hooks/use-toast", () => ({
 import { IntegrityReport } from "@/components/interview/IntegrityReport";
 import VoiceInterviewAgent from "@/components/interview/VoiceInterviewAgent";
 import { useProctoringEngine } from "@/hooks/useProctoringEngine";
+import { VideoPlaybackCard } from "@/components/interview/VideoPlaybackCard";
 
 // ── 1. IntegrityReport Hook Order Fix ────────────────────────────────────────
 
@@ -285,5 +286,24 @@ describe("useProctoringEngine", () => {
       "tok-proc-1"
     );
     expect(onWarning).toHaveBeenCalledWith(expect.objectContaining({ eventType: "FACE_ABSENT", warningNumber: 1 }));
+  });
+});
+
+// ── 4. VideoPlaybackCard Infinity Duration Guard ─────────────────────────────
+
+describe("VideoPlaybackCard", () => {
+  it("never displays Infinity:NaN when browser WebM metadata reports duration Infinity", () => {
+    const { container } = render(
+      <VideoPlaybackCard interviewId="34986731-test" videoUrl="/rest/v1/proctoring/video/34986731-test" />
+    );
+
+    const videoEl = container.querySelector("video")!;
+    expect(videoEl).toBeTruthy();
+
+    Object.defineProperty(videoEl, "duration", { configurable: true, value: Infinity });
+    fireEvent.loadedMetadata(videoEl);
+
+    expect(screen.queryByText(/Infinity|NaN/i)).not.toBeInTheDocument();
+    expect(screen.getByText("00:00 / 00:00")).toBeInTheDocument();
   });
 });

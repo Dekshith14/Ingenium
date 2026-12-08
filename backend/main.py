@@ -1494,10 +1494,12 @@ async def upload_proctoring_video(
     storage = get_storage_provider()
     storage_key = f"{interview_id}.webm"
     contents = await video.read()
+    clean_content_type = (video.content_type or "video/webm").split(";")[0].strip() or "video/webm"
+    print(f"[PROCTORING VIDEO] Uploading {len(contents)} bytes to {type(storage).__name__} ({clean_content_type})")
     await storage.upload(
         storage_key,
         contents,
-        content_type=video.content_type or "video/webm",
+        content_type=clean_content_type,
     )
 
     # Update interview record
