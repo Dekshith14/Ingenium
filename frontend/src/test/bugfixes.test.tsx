@@ -170,6 +170,7 @@ describe("useProctoringEngine", () => {
     const mockStream = {
       getTracks: () => [mockTrack],
       getVideoTracks: () => [mockTrack],
+      getAudioTracks: () => [],
     };
 
     Object.defineProperty(global.navigator, "mediaDevices", {

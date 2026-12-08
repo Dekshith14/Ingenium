@@ -364,8 +364,9 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
       try {
         recordedChunksRef.current = [];
         stopRecorderPromiseRef.current = null;
+        const hasAudioTrack = stream.getAudioTracks().length > 0;
         let mimeType = "video/webm";
-        if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")) {
+        if (hasAudioTrack && MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")) {
           mimeType = "video/webm;codecs=vp8,opus";
         } else if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8")) {
           mimeType = "video/webm;codecs=vp8";
@@ -380,10 +381,14 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
           recorder = new MediaRecorder(stream, {
             ...(mimeType ? { mimeType } : {}),
             videoBitsPerSecond: 250000,
-            audioBitsPerSecond: 64000,
+            ...(hasAudioTrack ? { audioBitsPerSecond: 64000 } : {}),
           });
         } catch {
-          recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+          try {
+            recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+          } catch {
+            recorder = new MediaRecorder(stream);
+          }
         }
         recorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) {
