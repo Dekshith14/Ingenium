@@ -14,9 +14,9 @@ export function useAuthorizedVideoUrl(
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    if (!rawUrl) {
+    if (!rawUrl || rawUrl.startsWith("s3://")) {
       setBlobUrl(null);
-      setError(false);
+      setError(Boolean(rawUrl && rawUrl.startsWith("s3://")));
       return;
     }
 

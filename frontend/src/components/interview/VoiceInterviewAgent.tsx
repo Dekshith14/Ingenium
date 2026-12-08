@@ -46,8 +46,9 @@ interface Props {
   initialRound?: string;
   candidateName?: string;
   remainingSeconds?: number | null;
+  isEnding?: boolean;
   onAdvance: (next: string) => void;
-  onComplete: () => void;
+  onComplete: () => void | Promise<void>;
 }
 
 // ─── AI Orb ───────────────────────────────────────────────────────────────────
@@ -117,6 +118,7 @@ export default function VoiceInterviewAgent({
   interviewId, inviteToken, jobRole,
   candidateName = "Candidate", initialRound = "technical",
   remainingSeconds = null,
+  isEnding = false,
   onAdvance, onComplete,
 }: Props) {
   const { toast } = useToast();
@@ -132,6 +134,9 @@ export default function VoiceInterviewAgent({
   const [stage, setStage]             = useState<"intro" | "interviewing" | "closing">("intro");
   const [showTextInput, setShowTextInput] = useState(false);
   const [isManualEditing, setIsManualEditing] = useState(false);
+  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
+  const [endingLocal, setEndingLocal] = useState(false);
+  const endingRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   // total_questions comes from backend metadata — uses actual HR-selected count per round
   const totalQs = meta?.total_questions ?? 5;
@@ -177,19 +182,29 @@ export default function VoiceInterviewAgent({
     console.log("[TTS] Requesting audio from backend...");
     setIsSpeaking(true);
 
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      setIsSpeaking(false);
+      resolve();
+    };
+
     try {
-      const BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+      const BASE = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+      const controller = new AbortController();
+      const fetchTimeout = setTimeout(() => controller.abort(), 12000);
       const resp = await fetch(`${BASE}/functions/v1/tts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: clean, voice: "en-US-AriaNeural" }),
-      });
+        signal: controller.signal,
+      }).finally(() => clearTimeout(fetchTimeout));
 
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
         console.error("[TTS] Backend error:", err.detail);
-        setIsSpeaking(false);
-        resolve();
+        done();
         return;
       }
 
@@ -200,27 +215,33 @@ export default function VoiceInterviewAgent({
       audio.muted = false;
       audioRef.current = audio;
 
+      // Safety timeout in case audio.onended never fires
+      const safetyTimer = setTimeout(() => {
+        URL.revokeObjectURL(url);
+        if (audioRef.current === audio) audioRef.current = null;
+        done();
+      }, 45000);
+
       audio.onplay  = () => { console.log("[TTS] ▶ Audio playing"); setIsSpeaking(true); };
       audio.onended = () => {
         console.log("[TTS] ■ Audio finished");
+        clearTimeout(safetyTimer);
         URL.revokeObjectURL(url);
         audioRef.current = null;
-        setIsSpeaking(false);
-        resolve();
+        done();
       };
       audio.onerror = (e) => {
         console.error("[TTS] Audio playback error:", e);
+        clearTimeout(safetyTimer);
         URL.revokeObjectURL(url);
         audioRef.current = null;
-        setIsSpeaking(false);
-        resolve();
+        done();
       };
 
       await audio.play();
     } catch (e) {
       console.error("[TTS] fetch/play failed:", e);
-      setIsSpeaking(false);
-      resolve();
+      done();
     }
   });
 
@@ -309,7 +330,11 @@ export default function VoiceInterviewAgent({
         // ── Interview over — call parent, done. ──────────────────────
         inFlightRef.current = false;
         handledTransition = true;
-        onComplete();
+        if (!endingRef.current) {
+          endingRef.current = true;
+          setEndingLocal(true);
+          onComplete();
+        }
 
       } else if (shouldAdvance && nextRound) {
         // ── Round transition (technical → behavioral) ──────────────────
@@ -504,7 +529,14 @@ export default function VoiceInterviewAgent({
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen flex flex-col select-none bg-background text-foreground">
+    <div className="min-h-screen flex flex-col select-none bg-background text-foreground relative">
+      {(isEnding || endingLocal) && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background/85 backdrop-blur-md gap-3">
+          <div className="h-10 w-10 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+          <p className="text-sm font-semibold text-foreground">Finalizing &amp; submitting your interview...</p>
+          <p className="text-xs text-muted-foreground">Please keep this tab open for a moment.</p>
+        </div>
+      )}
 
       {/* ── Top bar ── */}
 
@@ -546,20 +578,78 @@ export default function VoiceInterviewAgent({
           </div>
 
           <button
+            type="button"
+            disabled={isEnding || endingLocal}
             onClick={() => {
-              if (confirm("Are you ready to finish and submit your interview?")) {
+              if (stage === "closing") {
+                if (endingRef.current) return;
+                endingRef.current = true;
+                setEndingLocal(true);
                 stopSpeaking();
                 cancelListening();
                 onComplete();
+              } else {
+                setConfirmEndOpen(true);
               }
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 text-xs font-medium transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 text-xs font-medium transition-all disabled:opacity-50"
             title="Finish and submit assessment"
           >
-            <PhoneOff className="h-3.5 w-3.5" /> End Interview
+            <PhoneOff className="h-3.5 w-3.5" />
+            {isEnding || endingLocal ? "Ending..." : "End Interview"}
           </button>
         </div>
       </div>
+
+      {/* End Interview Confirmation Modal (avoids browser confirm() suppression in fullscreen) */}
+      <AnimatePresence>
+        {confirmEndOpen && !(isEnding || endingLocal) && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-2xl space-y-4"
+            >
+              <div className="space-y-1.5">
+                <h3 className="text-base font-bold text-foreground">End Interview?</h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Are you ready to finish and submit your interview responses? This action cannot be undone.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmEndOpen(false)}
+                  className="px-3.5 py-2 rounded-lg text-xs font-medium bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
+                >
+                  Continue Interview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (endingRef.current) return;
+                    endingRef.current = true;
+                    setConfirmEndOpen(false);
+                    setEndingLocal(true);
+                    stopSpeaking();
+                    cancelListening();
+                    onComplete();
+                  }}
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+                >
+                  End &amp; Submit
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ── Center ── */}
       <div className="flex-1 flex flex-col items-center justify-center gap-8 px-6 py-6">

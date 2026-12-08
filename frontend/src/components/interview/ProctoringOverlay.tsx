@@ -90,7 +90,7 @@ export function ProctoringOverlay({
             </div>
           </div>
 
-          <div className={minimized ? "hidden" : "p-2.5 space-y-2.5"}>
+          <div className={minimized ? "absolute w-px h-px opacity-0 pointer-events-none overflow-hidden" : "p-2.5 space-y-2.5"}>
             {/* Webcam Viewport */}
             <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black border border-slate-800 shadow-inner">
               <video

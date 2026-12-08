@@ -180,12 +180,12 @@ export function EditInterviewModal({
         setSlotEndTime(toLocalDatetime(sch.end_time));
 
         const proc = memory.proctoring || {};
-        setProctoringActive(proc.active !== false);
-        setReqCamera(proc.require_camera !== false);
-        setTabAlert(proc.tab_switch_alert !== false);
+        setProctoringActive(proc.enabled !== undefined ? Boolean(proc.enabled) : proc.active !== false);
+        setReqCamera((proc.face_detection_enabled ?? proc.require_camera) !== false);
+        setTabAlert((proc.tab_switch_detection_enabled ?? proc.tab_switch_alert) !== false);
         setBlockPaste(proc.block_copy_paste !== false);
         setRecordVideo(proc.record_video !== false);
-        setStrikeLimit(String(proc.strike_limit || "3"));
+        setStrikeLimit(String(proc.max_warnings || proc.strike_limit || "3"));
 
         setCutoffScore(memory.passing_score_cutoff ?? 60);
         setMaxFollowUps(memory.max_follow_ups ?? 1);
@@ -434,9 +434,13 @@ export function EditInterviewModal({
             }
           : { enabled: false },
         proctoring: {
+          enabled: proctoringActive,
           active: proctoringActive,
+          max_warnings: Number(strikeLimit) || 3,
           require_camera: reqCamera,
+          face_detection_enabled: reqCamera,
           tab_switch_alert: tabAlert,
+          tab_switch_detection_enabled: tabAlert,
           block_copy_paste: blockPaste,
           record_video: recordVideo,
           strike_limit: strikeLimit,

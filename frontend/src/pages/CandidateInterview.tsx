@@ -105,6 +105,7 @@ export default function CandidateInterview() {
   const [showStart, setShowStart] = useState(false);
   const [starting, setStarting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [submitted, setSubmitted] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [showSystemCheck, setShowSystemCheck] = useState(false);
@@ -156,6 +157,7 @@ export default function CandidateInterview() {
   const [scheduleMessage, setScheduleMessage] = useState<string>("");
   const [slotWindowText, setSlotWindowText] = useState<string>("");
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const autoSubmitTriggeredRef = useRef(false);
 
   useEffect(() => {
     // Reset all state when token changes
@@ -168,6 +170,7 @@ export default function CandidateInterview() {
     setSubmitted(false);
     setElapsed(0);
     setRemainingSeconds(null);
+    autoSubmitTriggeredRef.current = false;
     setScheduleStatus("open");
     setCandidateName("");
     setCandidateEmail("");
@@ -185,19 +188,27 @@ export default function CandidateInterview() {
       setInterview(data);
 
       // Fetch proctoring configuration via candidate token
+      let fetchedProcCfg: any = null;
       try {
         const pCfg = await getProctoringConfig(data.id, token!);
         if (pCfg) {
+          fetchedProcCfg = pCfg;
           setProctoringConfigState(pCfg);
         }
       } catch {
         const fallback = (data.structured_memory || {}).proctoring;
-        if (fallback) setProctoringConfigState(fallback);
+        if (fallback) {
+          fetchedProcCfg = fallback;
+          setProctoringConfigState(fallback);
+        }
       }
 
       // If in_progress and proctoring is enabled, start or recover proctoring session
-      const rawProc = (data.structured_memory || {}).proctoring || {};
-      const pActive = rawProc.enabled !== false && (rawProc.enabled || rawProc.active);
+      const rawProc = fetchedProcCfg || (data.structured_memory || {}).proctoring || {};
+      const pActive = Boolean(
+        rawProc.enabled !== false &&
+        (rawProc.enabled === true || rawProc.active === true)
+      );
       if (data.status === "in_progress" && pActive) {
         try {
           const sess = await startProctoringSession(data.id, token!, data.candidate_name);
@@ -309,7 +320,7 @@ export default function CandidateInterview() {
         setShowStart(true);
       }
 
-      const cqs = await getCodingQuestionsByInterview(data.id);
+      const cqs = await getCodingQuestionsByInterview(data.id, false, token!);
       setCodingQuestions(cqs || []);
 
       const qs = await getCandidateQuestions(token!);
@@ -496,30 +507,39 @@ export default function CandidateInterview() {
     setStarting(false);
   };
 
-  // Timer: count up elapsed and count down fixed duration with auto-submit
+  // Timer: count up elapsed and count down fixed duration
   useEffect(() => {
     if (!showDetails && !showStart && !submitted && !showPhaseSplash && !showSystemCheck) {
       const timer = setInterval(() => {
         setElapsed((e) => e + 1);
         setRemainingSeconds((prev) => {
           if (prev === null) return null;
-          if (prev <= 1) {
-            clearInterval(timer);
-            // Trigger automatic submit when time expires!
-            toast({
-              title: "Time Limit Reached",
-              description: "Interview duration has expired. Automatically submitting your assessment...",
-              variant: "destructive",
-            });
-            handleSubmitInterview(undefined, true);
-            return 0;
-          }
-          return prev - 1;
+          return Math.max(0, prev - 1);
         });
       }, 1000);
       return () => clearInterval(timer);
     }
   }, [showDetails, showStart, submitted, showPhaseSplash, showSystemCheck]);
+
+  // Trigger auto-submit outside the state updater when countdown reaches 0
+  useEffect(() => {
+    if (
+      remainingSeconds === 0 &&
+      !submitted &&
+      !showDetails &&
+      !showStart &&
+      !showSystemCheck &&
+      !autoSubmitTriggeredRef.current
+    ) {
+      autoSubmitTriggeredRef.current = true;
+      toast({
+        title: "Time Limit Reached",
+        description: "Interview duration has expired. Automatically submitting your assessment...",
+        variant: "destructive",
+      });
+      handleSubmitInterview(undefined, true);
+    }
+  }, [remainingSeconds, submitted, showDetails, showStart, showSystemCheck]);
 
   // Auto-transition when scheduled interview start time arrives
   useEffect(() => {
@@ -608,66 +628,100 @@ export default function CandidateInterview() {
     setRunningCode(false);
   };
 
+  const withTimeout = async <T,>(promise: Promise<T>, ms: number, label: string): Promise<T | null> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => {
+            console.warn(`[Submit] ${label} timed out after ${ms}ms`);
+            resolve(null);
+          }, ms);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   const handleSubmitInterview = async (overrideId?: string, isAutoSubmit?: boolean) => {
-    if (!token) return;
+    if (!token || submittingRef.current) return;
+    submittingRef.current = true;
     const targetId = overrideId || interview?.id;
     // Only treat as auto-submit when explicitly flagged (timer expiry or proctoring termination).
     // Never infer from remainingSeconds == 0 — the candidate may click Submit right as time expires.
     const auto = Boolean(isAutoSubmit);
 
+    setSubmitting(true);
     stopSpeaking();
     stopListening();
-    proctoring.stopProctoring();
     setLastWarningEvent(null);
 
-    // Save current answer first
-    if (currentQ) {
-      const answer = currentType === "coding" ? codeContent : (answers[currentQ.id] || "");
-      if (answer.trim()) {
-        try {
-          await submitCandidateAnswer(token, currentQ.id, answer);
-        } catch (_) {}
-      }
-    }
-
-    setSubmitting(true);
     try {
+      // Save current answer first (for legacy question-by-question mode only)
+      if (!useVoiceAgent && !isCodingRound && currentQ) {
+        const answer = currentType === "coding" ? codeContent : (answers[currentQ.id] || "");
+        if (answer.trim()) {
+          try {
+            await withTimeout(submitCandidateAnswer(token, currentQ.id, answer), 5000, "save-answer");
+          } catch (_) {}
+        }
+      }
+
       if (targetId) {
+        // Capture video BEFORE stopping proctoring so MediaRecorder flushes cleanly
+        let videoBlob: Blob | null = null;
         if (isProctoringActive) {
           try {
-            const videoBlob = await proctoring.getRecordedVideoBlob();
-            if (videoBlob && token) {
-              await uploadProctoringVideo(targetId, videoBlob, token);
-            }
+            videoBlob = await withTimeout(proctoring.getRecordedVideoBlob(), 3000, "video-finalize");
           } catch (vErr) {
-            console.warn("Video upload on submit error:", vErr);
+            console.warn("Video finalize error:", vErr);
+          }
+        }
+
+        proctoring.stopProctoring();
+
+        if (isProctoringActive) {
+          if (videoBlob && token) {
+            try {
+              await withTimeout(uploadProctoringVideo(targetId, videoBlob, token), 12000, "video-upload");
+            } catch (vErr) {
+              console.warn("Video upload on submit error:", vErr);
+            }
           }
           if (proctoringSessionId) {
             try {
-              await endProctoringSession(proctoringSessionId, token);
+              await withTimeout(endProctoringSession(proctoringSessionId, token), 5000, "end-proctoring");
             } catch (_) {}
           }
         }
 
         await updateInterviewStatus(targetId, "completed", token, auto ? "auto_submitted" : "manual");
         try {
-          await submitInterviewForScoring(targetId, token);
+          // Bound scoring wait; Results page also auto-scores if still pending
+          await withTimeout(submitInterviewForScoring(targetId, token), 15000, "auto-scoring");
         } catch (scoreErr) {
           console.warn("Auto-scoring failed, recruiter can trigger manually:", scoreErr);
         }
+      } else {
+        proctoring.stopProctoring();
       }
+
       toast({
         title: auto ? "Assessment Auto-Submitted!" : "Interview submitted!",
         description: auto ? "Time limit reached. Your assessment has been recorded." : "Thank you for completing the assessment.",
       });
     } catch (err: any) {
       console.warn("Submit error:", err);
+      proctoring.stopProctoring();
     } finally {
       if (token) localStorage.removeItem(`interview_timer_${token}`);
       setSubmitted(true);
       setUseVoiceAgent(false);
       setIsCodingRound(false);
       setSubmitting(false);
+      submittingRef.current = false;
     }
   };
 
@@ -1194,48 +1248,22 @@ export default function CandidateInterview() {
         candidateName={candidateName}
         initialRound={interview.current_round}
         remainingSeconds={remainingSeconds}
+        isEnding={submitting}
         onAdvance={async (next) => {
           if (next === "coding") {
-            const cqs = await getCodingQuestionsByInterview(interview.id);
-            setCodingQuestions(cqs);
-            setIsCodingRound(true);
-            setUseVoiceAgent(false);
+            const cqs = await getCodingQuestionsByInterview(interview.id, false, token!);
+            if (cqs && cqs.length > 0) {
+              setCodingQuestions(cqs);
+              setIsCodingRound(true);
+              setUseVoiceAgent(false);
+            } else {
+              await handleSubmitInterview(interview.id, false);
+              return;
+            }
           }
           toast({ title: `🎯 Moving to ${next} round...` });
         }}
-        onComplete={async () => {
-          stopSpeaking();
-          stopListening();
-          proctoring.stopProctoring();
-          setLastWarningEvent(null);
-          if (isProctoringActive) {
-            try {
-              const videoBlob = await proctoring.getRecordedVideoBlob();
-              if (videoBlob && token) {
-                await uploadProctoringVideo(interview.id, videoBlob, token);
-              }
-            } catch (e) {
-              console.warn("Failed uploading proctoring video:", e);
-            }
-            if (proctoringSessionId) {
-              try {
-                await endProctoringSession(proctoringSessionId, token!);
-              } catch (_) {}
-            }
-          }
-          try {
-            await updateInterviewStatus(interview.id, "completed", token!, "manual");
-            try {
-              await submitInterviewForScoring(interview.id, token!);
-            } catch (_) {}
-          } catch (_) {}
-          if (token) localStorage.removeItem(`interview_timer_${token}`);
-          toast({
-            title: "Interview submitted!",
-            description: "Thank you for completing the assessment.",
-          });
-          setSubmitted(true);
-        }}
+        onComplete={() => handleSubmitInterview(interview.id, false)}
         />
         <ProctoringOverlay
           warningCount={proctoring.warningCount}
@@ -1263,38 +1291,7 @@ export default function CandidateInterview() {
           if (currentCodingIdx < codingQuestions.length - 1) {
             setCurrentCodingIdx(prev => prev + 1);
           } else {
-            stopSpeaking();
-            stopListening();
-            proctoring.stopProctoring();
-            setLastWarningEvent(null);
-            if (isProctoringActive) {
-              try {
-                const videoBlob = await proctoring.getRecordedVideoBlob();
-                if (videoBlob && token) {
-                  await uploadProctoringVideo(interview.id, videoBlob, token);
-                }
-              } catch (e) {
-                console.warn("Failed uploading proctoring video:", e);
-              }
-              if (proctoringSessionId) {
-                try {
-                  await endProctoringSession(proctoringSessionId, token!);
-                } catch (_) {}
-              }
-            }
-            try {
-              await updateInterviewStatus(interview.id, "completed", token!, "manual");
-              try {
-                await submitInterviewForScoring(interview.id, token!);
-              } catch (_) {}
-            } catch (_) {}
-            if (token) localStorage.removeItem(`interview_timer_${token}`);
-            toast({
-              title: "Interview submitted!",
-              description: "Thank you for completing the assessment.",
-            });
-            setSubmitted(true);
-            setIsCodingRound(false);
+            await handleSubmitInterview(interview.id, false);
           }
         }}
       />

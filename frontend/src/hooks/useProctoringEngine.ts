@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { recordProctoringEvent } from "@/lib/api";
+import { createResilientFaceDetector } from "@/lib/faceDetector";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -110,8 +111,15 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
   const absenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const multiFaceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeRef = useRef(false);
+  const startingRef = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+  const recorderMimeTypeRef = useRef<string>("video/webm");
+  const stopRecorderPromiseRef = useRef<Promise<Blob | null> | null>(null);
+  const delegateRef = useRef<"GPU" | "CPU" | null>(null);
+  const lastDetectTsRef = useRef(0);
+  const consecutiveDetectErrorsRef = useRef(0);
+  const reinitializingDetectorRef = useRef(false);
 
   // Keep latest props in refs to avoid stale closures in listeners/intervals
   const sessionIdRef = useRef<string | null>(sessionId);
@@ -196,37 +204,54 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
 
   // ── Face detection ─────────────────────────────────────────────────────────
 
-  const initFaceDetector = useCallback(async () => {
+  const attachStreamToVideo = useCallback(() => {
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (!video || !stream) return;
+    if (video.srcObject !== stream) {
+      video.srcObject = stream;
+    }
+    if (video.paused) {
+      video.play().catch(() => {});
+    }
+  }, []);
+
+  const initFaceDetector = useCallback(async (delegates?: ReadonlyArray<"GPU" | "CPU">) => {
     try {
-      const { FaceDetector, FilesetResolver } = await import(
-        // @ts-ignore — @mediapipe/tasks-vision types are auto-resolved
-        "@mediapipe/tasks-vision"
-      );
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
-      );
-      const detector = await FaceDetector.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath:
-            "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
-          delegate: "GPU",
-        },
+      const { detector, delegate } = await createResilientFaceDetector({
         runningMode: "VIDEO",
-        minDetectionConfidence: 0.5,
+        minDetectionConfidence: 0.45,
+        delegates,
       });
+      if (!activeRef.current) {
+        detector?.close?.();
+        return;
+      }
+      faceDetectorRef.current?.close?.();
       faceDetectorRef.current = detector;
+      delegateRef.current = delegate;
+      consecutiveDetectErrorsRef.current = 0;
     } catch (err) {
       console.warn("[Proctoring] Face detector init failed:", err);
     }
   }, []);
 
   const runFaceDetection = useCallback(() => {
+    attachStreamToVideo();
     const video = videoRef.current;
     const detector = faceDetectorRef.current;
-    if (!video || !detector || video.readyState < 2) return;
+    if (!video || !detector || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+      return;
+    }
 
     try {
-      const result = detector.detectForVideo(video, performance.now());
+      const now = Math.floor(performance.now());
+      const ts = now > lastDetectTsRef.current ? now : lastDetectTsRef.current + 1;
+      lastDetectTsRef.current = ts;
+
+      const result = detector.detectForVideo(video, ts);
+      consecutiveDetectErrorsRef.current = 0;
+
       const count: number = result?.detections?.length ?? 0;
       setFaceCount(count);
 
@@ -270,24 +295,53 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
         }
       }
     } catch (err) {
-      // Detection frame errors are non-fatal
+      consecutiveDetectErrorsRef.current += 1;
+      if (consecutiveDetectErrorsRef.current === 1 || consecutiveDetectErrorsRef.current % 5 === 0) {
+        console.warn("[Proctoring] Face detection frame error:", err);
+      }
+      if (
+        consecutiveDetectErrorsRef.current >= 3 &&
+        delegateRef.current === "GPU" &&
+        !reinitializingDetectorRef.current
+      ) {
+        reinitializingDetectorRef.current = true;
+        initFaceDetector(["CPU"]).finally(() => {
+          reinitializingDetectorRef.current = false;
+        });
+      }
     }
-  }, [reportEvent]);
+  }, [attachStreamToVideo, initFaceDetector, reportEvent]);
 
   // ── Camera setup & Local Video Recording ───────────────────────────────────
 
   const startCamera = useCallback(async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 480, height: 360, facingMode: "user" },
-        audio: false,
-      });
-      streamRef.current = stream;
-
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
+    const requestStream = async (): Promise<MediaStream> => {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { width: 480, height: 360, facingMode: "user" },
+          audio: false,
+        });
+      } catch (err: any) {
+        // Retry once if webcam is still releasing from PreInterviewCheck
+        if (err?.name === "NotReadableError" || err?.name === "AbortError") {
+          await new Promise((r) => setTimeout(r, 350));
+          return await navigator.mediaDevices.getUserMedia({
+            video: { width: 480, height: 360, facingMode: "user" },
+            audio: false,
+          });
+        }
+        throw err;
       }
+    };
+
+    try {
+      const stream = await requestStream();
+      if (!activeRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+      attachStreamToVideo();
 
       setCameraReady(true);
       setCameraError(null);
@@ -295,6 +349,7 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
       // Start recording media stream for proctoring audit
       try {
         recordedChunksRef.current = [];
+        stopRecorderPromiseRef.current = null;
         let mimeType = "video/webm";
         if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")) {
           mimeType = "video/webm;codecs=vp8,opus";
@@ -305,6 +360,7 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
         } else if (MediaRecorder.isTypeSupported("video/mp4")) {
           mimeType = "video/mp4";
         }
+        recorderMimeTypeRef.current = mimeType;
         const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
         recorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) {
@@ -320,6 +376,7 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
       // Camera disconnect detection
       stream.getVideoTracks().forEach((track) => {
         track.addEventListener("ended", () => {
+          if (!activeRef.current) return;
           setCameraReady(false);
           if (configRef.current?.camera_disconnect_detection_enabled !== false) {
             reportEvent("CAMERA_DISCONNECT", "HIGH", "Camera stream was disconnected or revoked");
@@ -340,7 +397,7 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
         reportEvent("CAMERA_PERMISSION_REVOKED", "CRITICAL", "Camera permission denied or revoked by candidate");
       }
     }
-  }, [reportEvent]);
+  }, [attachStreamToVideo, reportEvent]);
 
   // ── Browser event listeners ────────────────────────────────────────────────
 
@@ -375,26 +432,89 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
     }
   }, [reportEvent]);
 
+  const finalizeMediaRecorder = useCallback((): Promise<Blob | null> => {
+    if (stopRecorderPromiseRef.current) {
+      return stopRecorderPromiseRef.current;
+    }
+
+    const recorder = mediaRecorderRef.current;
+    const buildBlob = (): Blob | null => {
+      if (recordedChunksRef.current.length === 0) return null;
+      return new Blob(recordedChunksRef.current, { type: recorderMimeTypeRef.current || "video/webm" });
+    };
+
+    if (!recorder || recorder.state === "inactive") {
+      return Promise.resolve(buildBlob());
+    }
+
+    const promise = new Promise<Blob | null>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resolve(buildBlob());
+      };
+
+      const timeoutId = setTimeout(finish, 2000);
+
+      recorder.addEventListener(
+        "stop",
+        () => {
+          clearTimeout(timeoutId);
+          finish();
+        },
+        { once: true }
+      );
+
+      try {
+        recorder.requestData?.();
+      } catch (_) {}
+
+      try {
+        recorder.stop();
+      } catch (_) {
+        clearTimeout(timeoutId);
+        finish();
+      }
+    });
+
+    stopRecorderPromiseRef.current = promise;
+    return promise;
+  }, []);
+
   // ── Start / Stop ───────────────────────────────────────────────────────────
 
   const startProctoring = useCallback(async () => {
     if (!enabled) return;
-    if (activeRef.current) return;
+    if (activeRef.current || startingRef.current) {
+      attachStreamToVideo();
+      return;
+    }
+    startingRef.current = true;
     activeRef.current = true;
 
-    await startCamera();
-    await initFaceDetector();
+    try {
+      // Register browser event listeners immediately
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      window.addEventListener("blur", handleWindowBlur);
+      document.addEventListener("fullscreenchange", handleFullscreenChange);
 
-    // Start face detection interval
-    if (!faceIntervalRef.current) {
-      faceIntervalRef.current = setInterval(runFaceDetection, FACE_DETECTION_INTERVAL_MS);
+      await startCamera();
+      if (!activeRef.current) return;
+
+      await initFaceDetector();
+      if (!activeRef.current) return;
+
+      attachStreamToVideo();
+
+      // Start face detection interval
+      if (!faceIntervalRef.current) {
+        faceIntervalRef.current = setInterval(runFaceDetection, FACE_DETECTION_INTERVAL_MS);
+      }
+    } finally {
+      startingRef.current = false;
     }
-
-    // Browser event listeners
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("blur", handleWindowBlur);
-    document.addEventListener("fullscreenchange", handleFullscreenChange);
-  }, [enabled, startCamera, initFaceDetector, runFaceDetection, handleVisibilityChange, handleWindowBlur, handleFullscreenChange]);
+  }, [enabled, attachStreamToVideo, startCamera, initFaceDetector, runFaceDetection, handleVisibilityChange, handleWindowBlur, handleFullscreenChange]);
 
   const stopProctoring = useCallback(() => {
     activeRef.current = false;
@@ -422,57 +542,39 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
       multiFaceTimerRef.current = null;
     }
 
+    // Stop media recorder cleanly before stopping tracks so final chunk flushes
+    void finalizeMediaRecorder();
+
     // Stop camera stream
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
 
-    // Stop media recorder
-    try {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-        mediaRecorderRef.current.stop();
-      }
-    } catch (_) {}
-
     // Remove browser event listeners
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     window.removeEventListener("blur", handleWindowBlur);
     document.removeEventListener("fullscreenchange", handleFullscreenChange);
-  }, [handleVisibilityChange, handleWindowBlur, handleFullscreenChange]);
+  }, [finalizeMediaRecorder, handleVisibilityChange, handleWindowBlur, handleFullscreenChange]);
 
   stopProctoringRef.current = stopProctoring;
 
   const getRecordedVideoBlob = useCallback(async (): Promise<Blob | null> => {
-    return new Promise((resolve) => {
-      try {
-        const recorder = mediaRecorderRef.current;
-        if (recorder && recorder.state !== "inactive") {
-          recorder.ondataavailable = (e) => {
-            if (e.data && e.data.size > 0) {
-              recordedChunksRef.current.push(e.data);
-            }
-          };
-          recorder.onstop = () => {
-            const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
-            resolve(blob);
-          };
-          recorder.stop();
-        } else if (recordedChunksRef.current.length > 0) {
-          const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
-          resolve(blob);
-        } else {
-          resolve(null);
-        }
-      } catch (e) {
-        console.warn("[Proctoring] getRecordedVideoBlob error:", e);
-        if (recordedChunksRef.current.length > 0) {
-          resolve(new Blob(recordedChunksRef.current, { type: "video/webm" }));
-        } else {
-          resolve(null);
-        }
-      }
-    });
-  }, []);
+    try {
+      return await finalizeMediaRecorder();
+    } catch (e) {
+      console.warn("[Proctoring] getRecordedVideoBlob error:", e);
+      return recordedChunksRef.current.length > 0
+        ? new Blob(recordedChunksRef.current, { type: recorderMimeTypeRef.current || "video/webm" })
+        : null;
+    }
+  }, [finalizeMediaRecorder]);
+
+  // Ensure stream binds to <video> whenever overlay mounts after camera started
+  useEffect(() => {
+    if (cameraReady) {
+      attachStreamToVideo();
+    }
+  }, [cameraReady, attachStreamToVideo]);
 
   // ── Cleanup on unmount ─────────────────────────────────────────────────────
 

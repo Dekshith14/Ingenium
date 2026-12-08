@@ -67,16 +67,24 @@ export default function Results() {
   }, [user, authLoading, navigate]);
 
   useEffect(() => {
-    if (user && interviewId) loadResults();
+    if (user && interviewId) {
+      loadResults();
+    } else if (user && !interviewId) {
+      setLoading(false);
+    }
   }, [user, interviewId]);
 
   const loadResults = async () => {
     try {
-      const { data: interviewData } = await supabase
+      const { data: interviewData, error: interviewError } = await supabase
         .from("interviews")
         .select("*")
         .eq("id", interviewId)
         .single();
+
+      if (interviewError) {
+        toast({ title: "Error loading report", description: interviewError.message, variant: "destructive" });
+      }
 
       setInterview(interviewData);
 
@@ -85,8 +93,8 @@ export default function Results() {
         return;
       }
 
-      // If completed or submitted answers exist but no overall score yet, trigger scoring
-      if (interviewData.status === "completed" && interviewData.overall_score === null) {
+      // If completed or flagged but no overall score yet, trigger scoring
+      if ((interviewData.status === "completed" || interviewData.status === "flagged") && interviewData.overall_score === null) {
         try {
           const evalResult = await submitInterviewForScoring(interviewId!);
           setEvaluation(evalResult);

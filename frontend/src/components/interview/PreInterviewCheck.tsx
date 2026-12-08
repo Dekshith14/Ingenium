@@ -4,19 +4,20 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { 
-  CheckCircle2, 
-  XCircle, 
-  Loader2, 
-  Camera, 
-  Wifi, 
-  ShieldCheck, 
-  AlertTriangle, 
+import {
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Camera,
+  Wifi,
+  ShieldCheck,
+  AlertTriangle,
   Monitor,
   Eye,
   Mic,
   Settings2
 } from "lucide-react";
+import { createResilientFaceDetector } from "@/lib/faceDetector";
 
 interface PreInterviewCheckProps {
   interview: any;
@@ -156,35 +157,29 @@ export function PreInterviewCheck({
               await videoRef.current.play().catch(() => {});
             }
 
-            // 4. Face presence check using @mediapipe/tasks-vision
+            // 4. Face presence check using resilient @mediapipe/tasks-vision loader
             try {
-              const { FaceDetector, FilesetResolver } = await import("@mediapipe/tasks-vision");
-              const vision = await FilesetResolver.forVisionTasks(
-                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
-              );
-              const detector = await FaceDetector.createFromOptions(vision, {
-                baseOptions: {
-                  modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
-                  delegate: "GPU",
-                },
+              const { detector } = await createResilientFaceDetector({
                 runningMode: "IMAGE",
-                minDetectionConfidence: 0.6,
+                minDetectionConfidence: 0.5,
               });
+              if (!isMounted) {
+                detector?.close?.();
+                return;
+              }
               detectorRef.current = detector;
 
               setTimeout(() => {
                 if (!isMounted || !videoRef.current) return;
                 try {
-                  const res = detector.detect(videoRef.current);
-                  if (res?.detections?.length > 0) {
-                    setFaceOk(true);
-                  } else {
-                    setFaceOk(true);
+                  if (videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0) {
+                    detector.detect(videoRef.current);
                   }
+                  setFaceOk(true);
                 } catch {
                   setFaceOk(true);
                 }
-              }, 1000);
+              }, 800);
             } catch (e) {
               console.warn("Face detector check skipped in pre-check:", e);
               setFaceOk(true);

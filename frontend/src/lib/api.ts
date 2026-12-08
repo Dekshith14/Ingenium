@@ -408,10 +408,14 @@ export async function getCodingQuestions() {
   return authFetch("/rest/v1/coding_questions");
 }
 
-export async function getCodingQuestionsByInterview(interviewId: string, all: boolean = false) {
+export async function getCodingQuestionsByInterview(interviewId: string, all: boolean = false, inviteToken?: string) {
   const token = getStoredToken();
   const headers: Record<string, string> = {};
-  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (inviteToken) {
+    headers["x-invite-token"] = inviteToken;
+  } else if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
   const res = await fetch(`${BASE}/rest/v1/coding_questions/by-interview/${interviewId}${all ? "?all=true" : ""}`, { headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Failed to fetch questions" }));
@@ -756,20 +760,22 @@ export async function getProctoringConfig(interviewId: string, inviteToken?: str
 /** Recruiter: create or replace proctoring configuration */
 export async function saveProctoringConfig(config: Record<string, unknown>): Promise<any> {
   const { interview_id, ...rest } = config as any;
-  // Try GET first; if exists PATCH, else POST
+  // Try GET first; if not found (404), POST; otherwise propagate real auth/server errors
   try {
     await authFetch(`/rest/v1/proctoring/config/${interview_id}`);
-    // exists → PATCH
     return authFetch(`/rest/v1/proctoring/config/${interview_id}`, {
       method: "PATCH",
       body: JSON.stringify(rest),
     });
-  } catch {
-    // not found → POST
-    return authFetch(`/rest/v1/proctoring/config`, {
-      method: "POST",
-      body: JSON.stringify(config),
-    });
+  } catch (err: any) {
+    const msg = String(err?.message || "").toLowerCase();
+    if (msg.includes("not found") || msg.includes("404")) {
+      return authFetch(`/rest/v1/proctoring/config`, {
+        method: "POST",
+        body: JSON.stringify(config),
+      });
+    }
+    throw err;
   }
 }
 

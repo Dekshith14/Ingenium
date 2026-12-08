@@ -33,6 +33,7 @@ export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: In
   const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { src: authorizedVideoSrc } = useAuthorizedVideoUrl(videoUrl);
 
   useEffect(() => {
     let isMounted = true;
@@ -124,8 +125,6 @@ export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: In
         return <Badge variant="outline" className="text-[9px] py-0">LOW</Badge>;
     }
   };
-
-  const { src: authorizedVideoSrc } = useAuthorizedVideoUrl(videoUrl);
 
   const isTerminated = session?.status === "terminated_violation";
 

@@ -267,9 +267,11 @@ function SkillCard({
   onSelect: (s: SkillItem) => void;
 }) {
   const cfg = LEVEL_CONFIG[skill.level] ?? LEVEL_CONFIG.Untested;
-  const CatIcon = CATEGORY_ICONS[skill.category] || Brain;
+  const safeCategory = skill.category || "technical";
+  const safeEvidence = Array.isArray(skill.evidence) ? skill.evidence : [];
+  const CatIcon = CATEGORY_ICONS[safeCategory] || Brain;
   const LevelIcon = cfg.icon;
-  const catColor = CATEGORY_COLORS[skill.category] || "hsl(190, 95%, 50%)";
+  const catColor = CATEGORY_COLORS[safeCategory] || "hsl(190, 95%, 50%)";
 
   return (
     <motion.div
@@ -309,7 +311,7 @@ function SkillCard({
 
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground mb-2">
             <CatIcon className="h-3 w-3" style={{ color: catColor }} />
-            <span className="capitalize">{skill.category.replace("_", " ")}</span>
+            <span className="capitalize">{safeCategory.replace("_", " ")}</span>
             <span>&middot;</span>
             {confidenceDot(skill.confidence)}
             <span className="capitalize">{skill.confidence} confidence</span>
@@ -334,7 +336,7 @@ function SkillCard({
         {/* Evidence indicator */}
         <div className="flex flex-col items-center gap-1 shrink-0">
           <div className="text-[10px] font-bold px-2 py-0.5 rounded bg-secondary/60 text-muted-foreground group-hover:text-foreground transition-colors">
-            {skill.evidence.length} ev.
+            {safeEvidence.length} ev.
           </div>
           <LevelIcon className="h-3.5 w-3.5" style={{ color: cfg.color }} />
         </div>
@@ -350,11 +352,11 @@ export function SkillGraph({ skills, candidateName, jobRole }: SkillGraphProps) 
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [filter, setFilter] = useState<string>("all");
 
-  const categories = ["all", ...Array.from(new Set(skills.map((s) => s.category)))];
+  const categories = ["all", ...Array.from(new Set(skills.map((s) => s.category || "technical")))];
 
   const filtered = filter === "all"
     ? skills
-    : skills.filter((s) => s.category === filter);
+    : skills.filter((s) => (s.category || "technical") === filter);
 
   // Summary stats
   const scored = skills.filter((s) => s.score !== null);
@@ -447,7 +449,7 @@ export function SkillGraph({ skills, candidateName, jobRole }: SkillGraphProps) 
                 <CatIcon className="h-3 w-3" />
                 {cat === "all" ? "All Skills" : cat.replace("_", " ")}
                 <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${active ? "bg-black/20" : "bg-secondary"}`}>
-                  {cat === "all" ? skills.length : skills.filter((s) => s.category === cat).length}
+                  {cat === "all" ? skills.length : skills.filter((s) => (s.category || "technical") === cat).length}
                 </span>
               </button>
             );
@@ -502,7 +504,7 @@ export function SkillGraph({ skills, candidateName, jobRole }: SkillGraphProps) 
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-xs capitalize text-muted-foreground">{skill.category.replace("_", " ")}</span>
+                      <span className="text-xs capitalize text-muted-foreground">{(skill.category || "technical").replace("_", " ")}</span>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-2">
@@ -526,7 +528,7 @@ export function SkillGraph({ skills, candidateName, jobRole }: SkillGraphProps) 
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <span className="text-xs text-muted-foreground">{skill.evidence.length}</span>
+                      <span className="text-xs text-muted-foreground">{Array.isArray(skill.evidence) ? skill.evidence.length : 0}</span>
                     </td>
                   </motion.tr>
                 );

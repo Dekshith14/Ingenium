@@ -368,7 +368,8 @@ async def evaluate_all_answers(
 
     for idx, q in enumerate(questions):
         q_text   = q.get("question_text", "")
-        q_type   = q.get("question_type", "technical")
+        raw_q_type = (q.get("question_type") or "technical").strip().lower()
+        q_type   = raw_q_type if raw_q_type in category_scores else "technical"
         q_diff   = q.get("difficulty", "medium")
         answer   = q.get("candidate_answer")
         ideal    = q.get("ideal_answer")

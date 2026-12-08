@@ -1600,7 +1600,8 @@ export default function Interview() {
                         size="sm"
                         onClick={() => {
                           const allSel = groupedQuestions.technical.every((q) => q.selected);
-                          allSel ? deselectAll("technical") : selectAll("technical");
+                          if (allSel) deselectAll("technical");
+                          else selectAll("technical");
                         }}
                         className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
                       >
@@ -1683,7 +1684,8 @@ export default function Interview() {
                         size="sm"
                         onClick={() => {
                           const allSel = groupedQuestions.behavioral.every((q) => q.selected);
-                          allSel ? deselectAll("behavioral") : selectAll("behavioral");
+                          if (allSel) deselectAll("behavioral");
+                          else selectAll("behavioral");
                         }}
                         className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
                       >
@@ -1769,7 +1771,8 @@ export default function Interview() {
                         size="sm"
                         onClick={() => {
                           const allSel = groupedQuestions.coding.every((q) => q.selected);
-                          allSel ? deselectAll("coding") : selectAll("coding");
+                          if (allSel) deselectAll("coding");
+                          else selectAll("coding");
                         }}
                         className="h-7 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
                       >

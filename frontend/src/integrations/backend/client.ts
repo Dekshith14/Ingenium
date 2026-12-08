@@ -94,7 +94,7 @@ function buildQueryBuilder(table: string, inviteToken?: string) {
 
   let _method: "GET" | "POST" | "PATCH" | "DELETE" = "GET";
   let _body: Row | null = null;
-  let _filters: Record<string, any> = {};
+  const _filters: Record<string, any> = {};
   let _orderField: string | null = null;
   let _orderAsc = true;
   let _limitVal: number | null = null;

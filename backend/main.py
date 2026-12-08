@@ -142,9 +142,7 @@ app.add_middleware(
 )
 
 
-@app.get("/health")
-def health_check():
-    return {"status": "ok", "timestamp": datetime.now(timezone.utc).isoformat()}
+# Health check lives at /health (defined below)
 
 
 
@@ -441,7 +439,7 @@ def _run_locally(language: str, code: str, stdin: str, timeout_s: int = 15) -> D
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "version": "1.0.0"}
+    return {"status": "ok", "version": "1.0.0", "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
 # ═════════════════════════════════════════════
@@ -572,6 +570,38 @@ async def patch_interview(
         interview.structured_memory = mem
         flag_modified(interview, "structured_memory")
 
+        # Keep ProctoringConfiguration table in sync if proctoring settings were updated
+        if "proctoring" in body and isinstance(body["proctoring"], dict):
+            proc_body = body["proctoring"]
+            cfg_res = await db.execute(
+                select(ProctoringConfiguration).where(
+                    ProctoringConfiguration.interview_id == interview.id
+                )
+            )
+            proc_cfg = cfg_res.scalar_one_or_none()
+            is_enabled = bool(proc_body.get("enabled", proc_body.get("active", False)))
+            max_warn = int(proc_body.get("max_warnings", proc_body.get("strike_limit", 3)))
+            if proc_cfg:
+                proc_cfg.enabled = is_enabled
+                proc_cfg.max_warnings = max_warn
+                if "require_camera" in proc_body or "face_detection_enabled" in proc_body:
+                    proc_cfg.face_detection_enabled = bool(
+                        proc_body.get("face_detection_enabled", proc_body.get("require_camera", True))
+                    )
+                if "tab_switch_alert" in proc_body or "tab_switch_detection_enabled" in proc_body:
+                    proc_cfg.tab_switch_detection_enabled = bool(
+                        proc_body.get("tab_switch_detection_enabled", proc_body.get("tab_switch_alert", True))
+                    )
+            else:
+                db.add(ProctoringConfiguration(
+                    id=str(uuid.uuid4()),
+                    interview_id=interview.id,
+                    enabled=is_enabled,
+                    max_warnings=max_warn,
+                    face_detection_enabled=bool(proc_body.get("face_detection_enabled", proc_body.get("require_camera", True))),
+                    tab_switch_detection_enabled=bool(proc_body.get("tab_switch_detection_enabled", proc_body.get("tab_switch_alert", True))),
+                ))
+
         await db.commit()
         await db.refresh(interview)
         return _interview_to_dict(interview)
@@ -669,26 +699,7 @@ async def create_interview_endpoint(
     return _interview_to_dict(interview)
 
 
-@app.get("/rest/v1/interviews/{interview_id}")
-async def get_interview_endpoint(
-    interview_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    try:
-        u_id = uuid.UUID(str(interview_id))
-    except Exception:
-        raise HTTPException(400, "Invalid interview_id UUID format")
-
-    result = await db.execute(
-        select(Interview).where(
-            and_(Interview.id == u_id, Interview.user_id == current_user.id)
-        )
-    )
-    interview = result.scalar_one_or_none()
-    if not interview:
-        raise HTTPException(404, "Interview not found")
-    return _interview_to_dict(interview)
+# Duplicate GET /rest/v1/interviews/{interview_id} removed; handled by get_interview above.
 
 
 
@@ -1014,17 +1025,33 @@ async def get_proctoring_config(
     """Fetch the proctoring configuration for an interview (recruiter JWT or candidate token)."""
     if not current_user and not x_invite_token:
         raise HTTPException(401, "Authentication or invite token required")
+
+    try:
+        i_uuid = uuid.UUID(str(interview_id))
+    except ValueError:
+        raise HTTPException(400, "Invalid interview_id UUID format")
+
+    iv_res = await db.execute(select(Interview).where(Interview.id == i_uuid))
+    iv = iv_res.scalar_one_or_none()
+    if not iv:
+        raise HTTPException(404, "Interview not found")
+
+    if x_invite_token:
+        if iv.invite_token != x_invite_token:
+            raise HTTPException(403, "Invalid invite token for interview")
+    elif current_user:
+        if iv.user_id != current_user.id:
+            raise HTTPException(403, "Forbidden")
+
     result = await db.execute(
         select(ProctoringConfiguration).where(
-            ProctoringConfiguration.interview_id == interview_id
+            ProctoringConfiguration.interview_id == i_uuid
         )
     )
     config = result.scalar_one_or_none()
     if not config:
         # Fall back to structured_memory if available on Interview
-        iv_res = await db.execute(select(Interview).where(Interview.id == interview_id))
-        iv = iv_res.scalar_one_or_none()
-        mem_proc = (iv.structured_memory or {}).get("proctoring", {}) if iv else {}
+        mem_proc = (iv.structured_memory or {}).get("proctoring", {})
         if mem_proc:
             return {
                 "id": str(uuid.uuid4()),
@@ -1051,13 +1078,25 @@ async def get_proctoring_config(
 async def create_proctoring_config(
     body: ProctoringConfigCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Recruiter creates or replaces the proctoring configuration for an interview."""
+    try:
+        i_uuid = uuid.UUID(str(body.interview_id))
+    except ValueError:
+        raise HTTPException(400, "Invalid interview_id UUID format")
+
+    iv_res = await db.execute(select(Interview).where(Interview.id == i_uuid))
+    iv = iv_res.scalar_one_or_none()
+    if not iv:
+        raise HTTPException(404, "Interview not found")
+    if iv.user_id != current_user.id:
+        raise HTTPException(403, "Forbidden")
+
     # Upsert: delete existing then insert (simpler than merge across dialects)
     existing = await db.execute(
         select(ProctoringConfiguration).where(
-            ProctoringConfiguration.interview_id == body.interview_id
+            ProctoringConfiguration.interview_id == i_uuid
         )
     )
     old = existing.scalar_one_or_none()
@@ -1080,12 +1119,24 @@ async def update_proctoring_config(
     interview_id: str,
     body: ProctoringConfigUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Recruiter updates specific fields of the proctoring configuration."""
+    try:
+        i_uuid = uuid.UUID(str(interview_id))
+    except ValueError:
+        raise HTTPException(400, "Invalid interview_id UUID format")
+
+    iv_res = await db.execute(select(Interview).where(Interview.id == i_uuid))
+    iv = iv_res.scalar_one_or_none()
+    if not iv:
+        raise HTTPException(404, "Interview not found")
+    if iv.user_id != current_user.id:
+        raise HTTPException(403, "Forbidden")
+
     result = await db.execute(
         select(ProctoringConfiguration).where(
-            ProctoringConfiguration.interview_id == interview_id
+            ProctoringConfiguration.interview_id == i_uuid
         )
     )
     config = result.scalar_one_or_none()
@@ -1285,9 +1336,14 @@ async def record_proctoring_event(
                 .limit(1)
             )
             last_event = last_result.scalar_one_or_none()
-            if last_event:
+            if last_event and last_event.created_at:
+                last_ts = (
+                    last_event.created_at
+                    if last_event.created_at.tzinfo is not None
+                    else last_event.created_at.replace(tzinfo=timezone.utc)
+                )
                 elapsed = (
-                    datetime.now(timezone.utc) - last_event.created_at
+                    datetime.now(timezone.utc) - last_ts
                 ).total_seconds()
                 if elapsed < cooldown_secs:
                     cooldown_blocked = True
@@ -1362,12 +1418,24 @@ async def record_proctoring_event(
 async def get_proctoring_session(
     interview_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Recruiter fetches the most recent proctoring session for an interview."""
+    try:
+        i_uuid = uuid.UUID(str(interview_id))
+    except ValueError:
+        raise HTTPException(400, "Invalid interview_id UUID format")
+
+    iv_res = await db.execute(select(Interview).where(Interview.id == i_uuid))
+    iv = iv_res.scalar_one_or_none()
+    if not iv:
+        raise HTTPException(404, "Interview not found")
+    if iv.user_id != current_user.id:
+        raise HTTPException(403, "Forbidden")
+
     result = await db.execute(
         select(ProctoringSession)
-        .where(ProctoringSession.interview_id == interview_id)
+        .where(ProctoringSession.interview_id == i_uuid)
         .order_by(ProctoringSession.started_at.desc())
         .limit(1)
     )
@@ -1381,12 +1449,27 @@ async def get_proctoring_session(
 async def get_proctoring_events(
     session_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Recruiter fetches all proctoring events for a session, ordered by time."""
+    try:
+        s_uuid = uuid.UUID(str(session_id))
+    except ValueError:
+        raise HTTPException(400, "Invalid session_id UUID format")
+
+    sess_res = await db.execute(select(ProctoringSession).where(ProctoringSession.id == s_uuid))
+    sess = sess_res.scalar_one_or_none()
+    if not sess:
+        raise HTTPException(404, "Proctoring session not found")
+
+    iv_res = await db.execute(select(Interview).where(Interview.id == sess.interview_id))
+    iv = iv_res.scalar_one_or_none()
+    if not iv or iv.user_id != current_user.id:
+        raise HTTPException(403, "Forbidden")
+
     result = await db.execute(
         select(ProctoringEvent)
-        .where(ProctoringEvent.session_id == session_id)
+        .where(ProctoringEvent.session_id == s_uuid)
         .order_by(ProctoringEvent.created_at.asc())
     )
     events = result.scalars().all()
@@ -1504,15 +1587,19 @@ async def ai_interview_endpoint(
     # Authorization: Either recruiter JWT or Candidate Invite Token
     interview_id = body.interview_id
     
-    if current_user:
-        # Recruiter access: ensure they own the interview (optional check for now)
-        res = await db.execute(select(Interview).where(Interview.id == interview_id))
-        interview = res.scalar_one_or_none()
-    elif x_invite_token:
+    if x_invite_token:
         # Candidate access: verify token matches the interview
         res = await db.execute(
             select(Interview).where(
                 and_(Interview.id == interview_id, Interview.invite_token == x_invite_token)
+            )
+        )
+        interview = res.scalar_one_or_none()
+    elif current_user:
+        # Recruiter access: ensure they own the interview
+        res = await db.execute(
+            select(Interview).where(
+                and_(Interview.id == interview_id, Interview.user_id == current_user.id)
             )
         )
         interview = res.scalar_one_or_none()
@@ -1636,7 +1723,7 @@ async def ai_interview_endpoint(
                 id=new_qid,
                 interview_id=interview.id,
                 question_text=new_q_to_persist["text"],
-                question_type=body.round.strip().lower(),
+                question_type=round_lower,
                 difficulty=new_q_to_persist.get("difficulty", "medium"),
                 selected=True,
                 order_index=adaptive_state.current_question_index,
@@ -2399,34 +2486,37 @@ async def execute_code_endpoint(
     if not current_user and not invite_token:
         raise HTTPException(401, "Not authenticated")
 
-    if invite_token and not current_user:
+    try:
+        i_uuid = uuid.UUID(str(body.interview_id))
+    except ValueError:
+        raise HTTPException(400, "Invalid interview_id UUID format")
+
+    if invite_token:
         r = await db.execute(
             select(Interview).where(
                 and_(
-                    Interview.id == uuid.UUID(body.interview_id),
+                    Interview.id == i_uuid,
                     Interview.invite_token == invite_token,
                 )
             )
         )
         if not r.scalar_one_or_none():
             raise HTTPException(401, "Unauthorized: invalid token")
-
-    LANGUAGE_MAP = {
-        "javascript": {"language": "javascript", "version": "18.15.0"},
-        "typescript": {"language": "typescript", "version": "5.0.3"},
-        "python":     {"language": "python",     "version": "3.10.0"},
-        "java":       {"language": "java",        "version": "15.0.2"},
-        "cpp":        {"language": "cpp",         "version": "10.2.0"},
-    }
-    lang_config = LANGUAGE_MAP.get(body.language, LANGUAGE_MAP["javascript"])
-
-    EXT_MAP = {"python": "py", "java": "java", "typescript": "ts", "cpp": "cpp"}
-    ext = EXT_MAP.get(body.language, "js")
+    elif current_user:
+        r = await db.execute(
+            select(Interview).where(
+                and_(
+                    Interview.id == i_uuid,
+                    Interview.user_id == current_user.id,
+                )
+            )
+        )
+        if not r.scalar_one_or_none():
+            raise HTTPException(403, "Forbidden")
 
     import time
     start_time = time.time()
 
-    execution_time = int((time.time() - start_time) * 1000)
     output = ""
     has_error = False
 
@@ -2477,6 +2567,18 @@ async def execute_code_endpoint(
                     "passed":   False,
                     "error":    f"Local execution error: {local_err}",
                 })
+    else:
+        run_res = _run_locally(body.language, body.code, "", timeout_s=10)
+        rc = int(run_res.get("returncode", 1))
+        stdout_str = (run_res.get("stdout") or "").strip()
+        stderr_str = (run_res.get("stderr") or "").strip()
+        if rc != 0 and stderr_str:
+            has_error = True
+            output = stderr_str
+        else:
+            output = stdout_str or stderr_str
+
+    execution_time = int((time.time() - start_time) * 1000)
 
     passed_tests = len(passed_list)
 
@@ -3239,7 +3341,7 @@ async def get_coding_results(
 
     # Pre-fetch coding questions for this interview for metadata matching
     cq_res = await db.execute(
-        select(CodingQuestion).where(CodingQuestion.interview_id == str(i_uuid))
+        select(CodingQuestion).where(CodingQuestion.interview_id == i_uuid)
     )
     all_cqs = cq_res.scalars().all()
     cq_by_id = {str(q.id): q for q in all_cqs}
