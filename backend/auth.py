@@ -42,6 +42,19 @@ def create_access_token(user_id: str, email: str) -> str:
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
 
+def create_password_reset_token(user_id: str, email: str, expires_minutes: int = 15) -> str:
+    """Create a short-lived signed JWT strictly scoped to password reset."""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "purpose": "password_reset",
+        "exp": now + timedelta(minutes=expires_minutes),
+        "iat": now,
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+
+
 def decode_token(token: str) -> dict:
     try:
         return jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
@@ -61,6 +74,8 @@ async def get_current_user(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     payload = decode_token(credentials.credentials)
+    if payload.get("purpose") == "password_reset":
+        raise HTTPException(status_code=401, detail="Reset token cannot be used for session auth")
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid token payload")

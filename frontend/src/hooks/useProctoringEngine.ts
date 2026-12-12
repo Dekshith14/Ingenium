@@ -116,6 +116,7 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
   const recordedChunksRef = useRef<Blob[]>([]);
   const recorderMimeTypeRef = useRef<string>("video/webm");
   const stopRecorderPromiseRef = useRef<Promise<Blob | null> | null>(null);
+  const recordingStartedAtRef = useRef<number | null>(null);
   const delegateRef = useRef<"GPU" | "CPU" | null>(null);
   const lastDetectTsRef = useRef(0);
   const consecutiveDetectErrorsRef = useRef(0);
@@ -163,10 +164,40 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
 
       const eventHash = computeEventHash(currentSessionId, eventType);
 
+      const metadata: Record<string, unknown> = {};
+      if (recordingStartedAtRef.current) {
+        metadata.video_offset_seconds = Math.max(
+          0,
+          Math.round((Date.now() - recordingStartedAtRef.current) / 1000)
+        );
+      }
+      if (
+        (eventType === "FACE_ABSENT" ||
+          eventType === "MULTIPLE_FACES" ||
+          eventType === "TAB_SWITCH" ||
+          eventType === "WINDOW_BLUR") &&
+        videoRef.current &&
+        videoRef.current.readyState >= 2 &&
+        videoRef.current.videoWidth > 0
+      ) {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 240;
+          canvas.height = 135;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+            metadata.evidence_snapshot = canvas.toDataURL("image/jpeg", 0.65);
+          }
+        } catch {
+          // Canvas snapshot capture is best-effort
+        }
+      }
+
       try {
         const response = await recordProctoringEvent(
           currentSessionId,
-          { event_type: eventType, severity, description, event_hash: eventHash },
+          { event_type: eventType, severity, description, event_hash: eventHash, metadata },
           currentInviteToken
         );
 
@@ -396,6 +427,7 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
           }
         };
         recorder.start(1000); // 1-second chunks
+        recordingStartedAtRef.current = Date.now();
         mediaRecorderRef.current = recorder;
       } catch (recErr) {
         console.warn("[Proctoring] MediaRecorder init failed:", recErr);
@@ -496,7 +528,9 @@ export function useProctoringEngine(opts: ProctoringEngineOptions): ProctoringEn
 
       try {
         recorder.requestData?.();
-      } catch (_) {}
+      } catch {
+        // Ignore if recorder has no buffered data to flush
+      }
 
       try {
         recorder.stop();

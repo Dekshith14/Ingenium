@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   getInterviewByToken, getCandidateQuestions, submitCandidateAnswer,
   updateInterviewStatus, executeCode, saveCandidateDetails, submitInterviewForScoring,
-  startProctoringSession, endProctoringSession, getProctoringConfig, uploadProctoringVideo,
+  startAsyncScoring, startProctoringSession, endProctoringSession, getProctoringConfig, uploadProctoringVideo,
 } from "@/lib/api";
 import VoiceInterviewAgent from "@/components/interview/VoiceInterviewAgent";
 import CodeInterviewRound from "@/components/interview/CodeInterviewRound";
@@ -275,7 +275,9 @@ export default function CandidateInterview() {
           try {
             await updateInterviewStatus(data.id, "completed", token!, "auto_submitted");
             submitInterviewForScoring(data.id, token!).catch(() => {});
-          } catch (_) {}
+          } catch {
+            // Best-effort status sync on expiry
+          }
           localStorage.removeItem(storageKey);
           setSubmitted(true);
           setShowDetails(false);
@@ -483,7 +485,9 @@ export default function CandidateInterview() {
         if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
           await document.documentElement.requestFullscreen().catch(() => {});
         }
-      } catch (_) {}
+      } catch {
+        // Fullscreen may be blocked by browser policy
+      }
 
       setShowSystemCheck(false);
       if (interview.current_round === "coding") {
@@ -665,7 +669,9 @@ export default function CandidateInterview() {
         if (answer.trim()) {
           try {
             await withTimeout(submitCandidateAnswer(token, currentQ.id, answer), 5000, "save-answer");
-          } catch (_) {}
+          } catch {
+            // Continue final submission even if final draft save times out
+          }
         }
       }
 
@@ -693,16 +699,22 @@ export default function CandidateInterview() {
           if (proctoringSessionId) {
             try {
               await withTimeout(endProctoringSession(proctoringSessionId, token), 5000, "end-proctoring");
-            } catch (_) {}
+            } catch {
+              // Ignore session close timeout during submit
+            }
           }
         }
 
         await updateInterviewStatus(targetId, "completed", token, auto ? "auto_submitted" : "manual");
         try {
-          // Bound scoring wait; Results page also auto-scores if still pending
-          await withTimeout(submitInterviewForScoring(targetId, token), 15000, "auto-scoring");
-        } catch (scoreErr) {
-          console.warn("Auto-scoring failed, recruiter can trigger manually:", scoreErr);
+          await withTimeout(startAsyncScoring(targetId, token), 5000, "queue-scoring");
+        } catch (queueErr) {
+          console.warn("Async scoring queue fallback:", queueErr);
+          try {
+            await withTimeout(submitInterviewForScoring(targetId, token), 15000, "auto-scoring");
+          } catch (scoreErr) {
+            console.warn("Auto-scoring failed, recruiter can trigger manually:", scoreErr);
+          }
         }
       } else {
         proctoring.stopProctoring();
@@ -751,7 +763,11 @@ export default function CandidateInterview() {
   // ─── STT (Speech to Text) — only Phase 3 ──────────────────────────────────
   const stopListening = () => {
     if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch (_) { }
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore already-stopped recognition error
+      }
       recognitionRef.current = null;
     }
     setIsListening(false);

@@ -221,7 +221,9 @@ export default function Interview() {
           if (cfg) {
             setProctoringConfig(cfg);
           }
-        } catch {}
+        } catch {
+          // Proctoring config may not exist yet for older interviews
+        }
         if (memory.passing_score_cutoff) setCutoffScore(memory.passing_score_cutoff);
         if (memory.max_follow_ups !== undefined) setMaxFollowUps(Number(memory.max_follow_ups));
         if (Array.isArray(memory.skills)) setSkillTags(memory.skills);

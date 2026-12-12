@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/ingenium-dark-logo.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="frontend/public/brand/ingenium-light-logo.svg" />
+    <img alt="Ingenium — Beyond Interviews. Discover Potential." src="frontend/public/brand/ingenium-dark-logo.svg" width="380" />
+  </picture>
+</p>
+
 # Ingenium — AI-Powered Interview & Talent Intelligence Platform
 
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
@@ -9,6 +17,23 @@
 > **Interview Smarter. Hire Better.**
 
 Ingenium is an AI-powered recruitment and interview intelligence platform that automates candidate screening, technical interviews, behavioural assessments and coding evaluations, helping organisations make faster and more informed hiring decisions.
+
+---
+
+## 🎬 Product Demo
+
+[![Ingenium Product Walkthrough](docs/media/ingenium-demo.gif)](./ingenium-product-video.mp4)
+
+> **Full 1080p Narrated Walkthrough (64s, H.264 / AAC):** [Watch or Download `ingenium-product-video.mp4`](./ingenium-product-video.mp4)
+
+<details>
+<summary>Inline MP4 Player (supported markdown viewers)</summary>
+
+<video src="./ingenium-product-video.mp4" controls width="100%" poster="docs/media/ingenium-poster.png">
+  <a href="./ingenium-product-video.mp4">Download ingenium-product-video.mp4</a>
+</video>
+
+</details>
 
 ---
 

@@ -8,6 +8,13 @@
  * The public function signatures are 100% preserved so no page/component changes.
  */
 import { supabase, createClient, getStoredToken } from "@/integrations/backend/client";
+import type {
+  CompareResponse,
+  DemoRequestItem,
+  ProctoringEventItem,
+  ProctoringSessionSummary,
+  ScoringStatusResponse,
+} from "@/types/interview";
 
 const BASE = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
@@ -365,6 +372,7 @@ export async function executeCode(
   language: string,
   testCases?: any[],
   inviteToken?: string,
+  questionId?: string,
 ) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
 
@@ -380,6 +388,7 @@ export async function executeCode(
     headers,
     body: JSON.stringify({
       interview_id: interviewId,
+      question_id: questionId,
       code,
       language,
       test_cases: testCases,
@@ -843,12 +852,52 @@ export async function endProctoringSession(sessionId: string, inviteToken: strin
   return res.json();
 }
 
-/** Candidate: upload recorded proctoring video */
+/** Candidate: upload recorded proctoring video (tries pre-signed direct URL first, then multipart fallback) */
 export async function uploadProctoringVideo(
   interviewId: string,
   videoBlob: Blob,
   inviteToken: string
 ): Promise<any> {
+  try {
+    const signRes = await fetch(`${BASE}/rest/v1/proctoring/video/upload-url`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-invite-token": inviteToken,
+      },
+      body: JSON.stringify({ interview_id: interviewId }),
+    });
+    if (signRes.ok) {
+      const signData = await signRes.json();
+      if (signData?.direct_upload && signData?.signed_url) {
+        const cleanType = (videoBlob.type || "video/webm").split(";")[0].trim() || "video/webm";
+        const putRes = await fetch(signData.signed_url, {
+          method: "PUT",
+          headers: {
+            "Content-Type": cleanType,
+            ...(signData.token ? { "x-upsert": "true" } : {}),
+          },
+          body: videoBlob,
+        });
+        if (putRes.ok) {
+          const confirmRes = await fetch(`${BASE}/rest/v1/proctoring/video/confirm`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-invite-token": inviteToken,
+            },
+            body: JSON.stringify({ interview_id: interviewId }),
+          });
+          if (confirmRes.ok) {
+            return confirmRes.json();
+          }
+        }
+      }
+    }
+  } catch (directErr) {
+    console.warn("[Proctoring] Direct upload skipped, falling back to backend upload:", directErr);
+  }
+
   const formData = new FormData();
   formData.append("interview_id", interviewId);
   formData.append("video", videoBlob, "recording.webm");
@@ -868,15 +917,146 @@ export async function uploadProctoringVideo(
 }
 
 /** Recruiter: get the most recent proctoring session for an interview */
-export async function getProctoringSession(interviewId: string): Promise<any> {
+export async function getProctoringSession(interviewId: string): Promise<ProctoringSessionSummary | null> {
   try {
     return await authFetch(`/rest/v1/proctoring/session/${interviewId}`);
-  } catch (err) {
+  } catch {
     return null;
   }
 }
 
 /** Recruiter: get all proctoring events for a session */
-export async function getProctoringEvents(sessionId: string): Promise<any[]> {
+export async function getProctoringEvents(sessionId: string): Promise<ProctoringEventItem[]> {
   return authFetch(`/rest/v1/proctoring/events/${sessionId}`);
+}
+
+/** Recruiter: compare selected candidates side-by-side */
+export async function compareInterviews(ids: string[]): Promise<CompareResponse> {
+  const cleaned = ids.map((id) => id.trim()).filter(Boolean);
+  return authFetch(`/rest/v1/interviews/compare?ids=${encodeURIComponent(cleaned.join(","))}`);
+}
+
+/** Voice Interview: server-side Speech-to-Text fallback via Groq Whisper */
+export async function transcribeAudio(
+  audioBlob: Blob,
+  inviteToken?: string,
+  language = "en"
+): Promise<{ text: string; provider: string }> {
+  const formData = new FormData();
+  const ext = audioBlob.type.includes("mp4") ? "m4a" : audioBlob.type.includes("ogg") ? "ogg" : "webm";
+  formData.append("audio", audioBlob, `answer.${ext}`);
+  formData.append("language", language);
+
+  const token = getStoredToken();
+  const headers: Record<string, string> = {};
+  if (inviteToken) {
+    headers["x-invite-token"] = inviteToken;
+  } else if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${BASE}/functions/v1/stt`, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail ?? "Speech transcription failed");
+  }
+  return res.json();
+}
+
+/** Auth: request password reset email link */
+export async function requestPasswordReset(email: string): Promise<{
+  message: string;
+  email_configured?: boolean;
+  email_dispatched?: boolean;
+}> {
+  const res = await fetch(`${BASE}/auth/v1/forgot-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail ?? "Failed to request password reset");
+  }
+  return res.json();
+}
+
+/** Recruiter: email candidate assessment link */
+export async function sendCandidateInviteEmail(
+  interviewId: string,
+  candidateEmail?: string
+): Promise<{ sent: boolean; detail?: string; invite_link?: string; recipient?: string }> {
+  return authFetch(`/rest/v1/interviews/${interviewId}/send-invite`, {
+    method: "POST",
+    body: JSON.stringify(candidateEmail ? { candidate_email: candidateEmail } : {}),
+  });
+}
+
+/** Candidate or Recruiter: trigger background AI scoring */
+export async function startAsyncScoring(
+  interviewId: string,
+  inviteToken?: string
+): Promise<{ status: string; interview_id: string }> {
+  if (inviteToken) {
+    const res = await fetch(`${BASE}/functions/v1/score-answers/${interviewId}/async`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-invite-token": inviteToken,
+      },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail ?? "Failed to queue scoring");
+    }
+    return res.json();
+  }
+  return authFetch(`/functions/v1/score-answers/${interviewId}/async`, { method: "POST" });
+}
+
+/** Recruiter or Candidate: check background scoring progress */
+export async function getScoringStatus(
+  interviewId: string,
+  inviteToken?: string
+): Promise<ScoringStatusResponse> {
+  if (inviteToken) {
+    const res = await fetch(`${BASE}/functions/v1/score-answers/${interviewId}/status`, {
+      headers: { "x-invite-token": inviteToken },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail ?? "Failed to fetch scoring status");
+    }
+    return res.json();
+  }
+  return authFetch(`/functions/v1/score-answers/${interviewId}/status`);
+}
+
+/** Landing: submit enterprise demo request */
+export async function submitDemoRequest(payload: {
+  full_name: string;
+  work_email: string;
+  company: string;
+  team_size?: string;
+  notes?: string;
+}): Promise<any> {
+  const res = await fetch(`${BASE}/api/v1/demo-requests`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail ?? "Failed to submit demo request");
+  }
+  return res.json();
+}
+
+/** Recruiter/Admin: list stored demo requests */
+export async function listDemoRequests(): Promise<DemoRequestItem[]> {
+  return authFetch("/api/v1/demo-requests");
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { Navbar } from "@/components/Navbar";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -12,7 +12,8 @@ import {
 import { RadialBarChart, RadialBar, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell } from "recharts";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/backend/client";
-import { submitInterviewForScoring, getCodingResults, getInterviewQuestions, getInterviewMessages, getSkillGraph } from "@/lib/api";
+import { submitInterviewForScoring, getScoringStatus, getCodingResults, getInterviewQuestions, getInterviewMessages, getSkillGraph, getProctoringSession } from "@/lib/api";
+import type { ProctoringSessionSummary } from "@/types/interview";
 import { useToast } from "@/hooks/use-toast";
 import { SkillGraph } from "@/components/interview/SkillGraph";
 import { IntegrityReport } from "@/components/interview/IntegrityReport";
@@ -60,6 +61,10 @@ export default function Results() {
   const [messages, setMessages] = useState<any[]>([]);
   const [skillGraph, setSkillGraph] = useState<any[]>([]);
   const [skillGraphLoading, setSkillGraphLoading] = useState(false);
+  const [proctoringSession, setProctoringSession] = useState<ProctoringSessionSummary | null>(null);
+  const [scoringInProgress, setScoringInProgress] = useState(false);
+  const [seekRequest, setSeekRequest] = useState<{ seconds: number; nonce: number } | null>(null);
+  const videoSectionRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -93,30 +98,37 @@ export default function Results() {
         return;
       }
 
-      // If completed or flagged but no overall score yet, trigger scoring
+      // If completed or flagged but no overall score yet, check async scoring queue before triggering inline scoring
       if ((interviewData.status === "completed" || interviewData.status === "flagged") && interviewData.overall_score === null) {
         try {
-          const evalResult = await submitInterviewForScoring(interviewId!);
-          setEvaluation(evalResult);
-          // Refresh interview data
-          const { data: refreshed } = await supabase
-            .from("interviews")
-            .select("*")
-            .eq("id", interviewId)
-            .single();
-          setInterview(refreshed);
+          const statusInfo = await getScoringStatus(interviewId!).catch(() => null);
+          if (statusInfo?.scoring_status === "queued" || statusInfo?.scoring_status === "running") {
+            setScoringInProgress(true);
+          } else {
+            const evalResult = await submitInterviewForScoring(interviewId!);
+            setEvaluation(evalResult);
+            setScoringInProgress(false);
+            const { data: refreshed } = await supabase
+              .from("interviews")
+              .select("*")
+              .eq("id", interviewId)
+              .single();
+            setInterview(refreshed);
+          }
         } catch (scoreErr: any) {
           console.warn("Auto-scoring attempt:", scoreErr);
         }
       } else if (interviewData.overall_score !== null && interviewData.overall_score !== undefined) {
-        // Build evaluation from interview data
+        const storedEval = interviewData.structured_memory?.last_evaluation || {};
+        // Build evaluation from persisted interview scores + stored evaluation summary
         setEvaluation({
           overall_score: interviewData.overall_score,
           technical_score: interviewData.technical_score,
           coding_score: interviewData.coding_score,
           behavioral_score: interviewData.behavioral_score,
           recommendation: interviewData.ai_recommendation,
-          categories: {
+          summary: storedEval.summary,
+          categories: storedEval.categories || {
             technical_knowledge: interviewData.technical_score || 0,
             coding_ability: interviewData.coding_score || 0,
             problem_solving: Math.round(((interviewData.technical_score || 0) + (interviewData.coding_score || 0)) / 2),
@@ -124,16 +136,24 @@ export default function Results() {
             behavioral_traits: interviewData.behavioral_score || 0,
             confidence: Math.round(((interviewData.technical_score || 0) + (interviewData.behavioral_score || 0)) / 2),
           },
-          emotions: {
-            confident: 78,
+          emotions: storedEval.emotions || {
+            confident: Math.max(10, Math.min(95, interviewData.overall_score)),
             calm: 80,
             engaged: 85,
-            nervous: 20,
-            hesitant: 15,
+            nervous: Math.max(10, 40 - Math.round(interviewData.overall_score * 0.25)),
+            hesitant: Math.max(10, 45 - Math.round(interviewData.overall_score * 0.3)),
           },
-          strengths: ["Strong technical knowledge", "Clear responses"],
-          weaknesses: ["Could provide deeper architectural trade-offs"],
+          strengths: storedEval.strengths || [],
+          weaknesses: storedEval.weaknesses || [],
         });
+      }
+
+      // Load proctoring session summary for Executive Dossier accuracy
+      try {
+        const procSess = await getProctoringSession(interviewId!);
+        setProctoringSession(procSess);
+      } catch {
+        // Proctoring session is optional
       }
 
       // Load interview questions & candidate answers (only questions selected for this interview)
@@ -180,6 +200,29 @@ export default function Results() {
       setSkillGraphLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!scoringInProgress || !interviewId) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const st = await getScoringStatus(interviewId);
+        if (cancelled) return;
+        if (st.scoring_status === "completed" || st.overall_score !== null) {
+          setScoringInProgress(false);
+          await loadResults();
+        } else if (st.scoring_status === "failed") {
+          setScoringInProgress(false);
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [scoringInProgress, interviewId]);
 
   const handleManualScore = async () => {
     if (!interviewId) return;
@@ -313,10 +356,26 @@ export default function Results() {
           evaluation={evaluation}
           codingResults={codingResults}
           integrityData={{
-            warning_count: interview?.structured_memory?.proctoring?.strikes ?? 0,
-            flags: interview?.structured_memory?.proctoring?.flags ?? [],
+            warning_count: proctoringSession?.warning_count ?? interview?.structured_memory?.proctoring?.strikes ?? 0,
+            status: proctoringSession?.status,
+            flags: proctoringSession?.termination_reason
+              ? [proctoringSession.termination_reason]
+              : (interview?.structured_memory?.proctoring?.flags ?? []),
           }}
         />
+
+        {/* Async AI Evaluation In Progress Banner */}
+        {scoringInProgress && (
+          <div className="mb-6 rounded-xl border border-primary/40 bg-primary/5 p-4 flex items-center gap-3 hide-on-print">
+            <Loader2 className="h-4 w-4 animate-spin text-primary shrink-0" />
+            <div>
+              <p className="text-xs font-semibold text-foreground">AI Evaluation Running in Background</p>
+              <p className="text-[11px] text-muted-foreground">
+                Grading candidate transcript, coding tests, and rubric scores. Results will refresh automatically.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Top Summary: Performance Score (Left) & Video Playback (Right) */}
         <div id="interviews-interactive-container" className="space-y-8">
@@ -358,7 +417,12 @@ export default function Results() {
                     <span className="text-xs text-muted-foreground font-mono">Cutoff: 60%</span>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Solid candidate performance meeting enterprise benchmarks with consistent competency across evaluated criteria.
+                    {evaluation?.summary ||
+                      (overallScore >= 80
+                        ? "Strong candidate performance exceeding enterprise benchmarks across evaluated criteria."
+                        : overallScore >= 60
+                        ? "Solid candidate performance meeting enterprise benchmarks with consistent competency."
+                        : "Candidate performance fell below the target 60% benchmark; review detailed breakdown below.")}
                   </p>
                 </div>
               </div>
@@ -379,6 +443,7 @@ export default function Results() {
 
           {/* Video Playback Card (Right side, replacing ID Verification) */}
           <motion.div
+            ref={videoSectionRef}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
@@ -389,6 +454,7 @@ export default function Results() {
               interviewId={interviewId!}
               isVerified={true}
               durationSeconds={interview?.duration_seconds}
+              seekRequest={seekRequest}
             />
           </motion.div>
         </div>
@@ -494,6 +560,10 @@ export default function Results() {
               interview?.video_url
             )}
             videoUrl={interview?.video_url}
+            onJumpToTimestamp={(secs) => {
+              setSeekRequest({ seconds: secs, nonce: Date.now() });
+              videoSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }}
           />
         </motion.div>
 

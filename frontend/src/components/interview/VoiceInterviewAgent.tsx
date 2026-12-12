@@ -20,7 +20,7 @@ import {
   Edit3, Keyboard, Pause, Play, Trash2, Sparkles, Check
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { sendInterviewMessage } from "@/lib/api";
+import { sendInterviewMessage, transcribeAudio } from "@/lib/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -136,6 +136,7 @@ export default function VoiceInterviewAgent({
   const [isManualEditing, setIsManualEditing] = useState(false);
   const [confirmEndOpen, setConfirmEndOpen] = useState(false);
   const [endingLocal, setEndingLocal] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const endingRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   // total_questions comes from backend metadata — uses actual HR-selected count per round
@@ -145,6 +146,9 @@ export default function VoiceInterviewAgent({
   const inFlightRef    = useRef(false);        // Hard mutex
   const roundRef       = useRef(initialRound); // Always the current round
   const recognitionRef = useRef<any>(null);
+  const audioFallbackRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioFallbackChunksRef = useRef<Blob[]>([]);
+  const audioFallbackStreamRef = useRef<MediaStream | null>(null);
   const transcriptRef  = useRef("");
   const pendingSpeakRef = useRef<string | null>(null); // TTS text stashed before unlock
   const audioRef       = useRef<HTMLAudioElement | null>(null);
@@ -163,87 +167,92 @@ export default function VoiceInterviewAgent({
   // We POST text to our local FastAPI backend which returns MP3 via edge-tts.
   // We play it using HTML <audio> + a blob URL — works reliably in all browsers.
 
-  const speakInternal = (text: string): Promise<void> => new Promise(async resolve => {
-    const clean = text
-      .replace(/\*\*/g, "").replace(/\*/g, "").replace(/`/g, "")
-      .replace(/\[.*?\]/g, "").trim();
+  const speakInternal = (text: string): Promise<void> =>
+    new Promise((resolve) => {
+      void (async () => {
+        const clean = text
+          .replace(/\*\*/g, "").replace(/\*/g, "").replace(/`/g, "")
+          .replace(/\[.*?\]/g, "").trim();
 
-    if (!clean) { resolve(); return; }
+        if (!clean) { resolve(); return; }
 
-    // Stop any currently playing audio
-    if (audioRef.current) {
-      try {
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-      } catch (_) {}
-      audioRef.current = null;
-    }
+        // Stop any currently playing audio
+        if (audioRef.current) {
+          try {
+            audioRef.current.pause();
+            audioRef.current.currentTime = 0;
+          } catch {
+            // Ignore media pause error
+          }
+          audioRef.current = null;
+        }
 
-    console.log("[TTS] Requesting audio from backend...");
-    setIsSpeaking(true);
+        console.log("[TTS] Requesting audio from backend...");
+        setIsSpeaking(true);
 
-    let finished = false;
-    const done = () => {
-      if (finished) return;
-      finished = true;
-      setIsSpeaking(false);
-      resolve();
-    };
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          setIsSpeaking(false);
+          resolve();
+        };
 
-    try {
-      const BASE = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
-      const controller = new AbortController();
-      const fetchTimeout = setTimeout(() => controller.abort(), 12000);
-      const resp = await fetch(`${BASE}/functions/v1/tts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: clean, voice: "en-US-AriaNeural" }),
-        signal: controller.signal,
-      }).finally(() => clearTimeout(fetchTimeout));
+        try {
+          const BASE = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+          const controller = new AbortController();
+          const fetchTimeout = setTimeout(() => controller.abort(), 12000);
+          const resp = await fetch(`${BASE}/functions/v1/tts`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: clean, voice: "en-US-AriaNeural" }),
+            signal: controller.signal,
+          }).finally(() => clearTimeout(fetchTimeout));
 
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        console.error("[TTS] Backend error:", err.detail);
-        done();
-        return;
-      }
+          if (!resp.ok) {
+            const err = await resp.json().catch(() => ({}));
+            console.error("[TTS] Backend error:", err.detail);
+            done();
+            return;
+          }
 
-      const blob = await resp.blob();
-      const url  = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      audio.volume = 1.0;
-      audio.muted = false;
-      audioRef.current = audio;
+          const blob = await resp.blob();
+          const url  = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          audio.volume = 1.0;
+          audio.muted = false;
+          audioRef.current = audio;
 
-      // Safety timeout in case audio.onended never fires
-      const safetyTimer = setTimeout(() => {
-        URL.revokeObjectURL(url);
-        if (audioRef.current === audio) audioRef.current = null;
-        done();
-      }, 45000);
+          // Safety timeout in case audio.onended never fires
+          const safetyTimer = setTimeout(() => {
+            URL.revokeObjectURL(url);
+            if (audioRef.current === audio) audioRef.current = null;
+            done();
+          }, 45000);
 
-      audio.onplay  = () => { console.log("[TTS] ▶ Audio playing"); setIsSpeaking(true); };
-      audio.onended = () => {
-        console.log("[TTS] ■ Audio finished");
-        clearTimeout(safetyTimer);
-        URL.revokeObjectURL(url);
-        audioRef.current = null;
-        done();
-      };
-      audio.onerror = (e) => {
-        console.error("[TTS] Audio playback error:", e);
-        clearTimeout(safetyTimer);
-        URL.revokeObjectURL(url);
-        audioRef.current = null;
-        done();
-      };
+          audio.onplay  = () => { console.log("[TTS] ▶ Audio playing"); setIsSpeaking(true); };
+          audio.onended = () => {
+            console.log("[TTS] ■ Audio finished");
+            clearTimeout(safetyTimer);
+            URL.revokeObjectURL(url);
+            audioRef.current = null;
+            done();
+          };
+          audio.onerror = (e) => {
+            console.error("[TTS] Audio playback error:", e);
+            clearTimeout(safetyTimer);
+            URL.revokeObjectURL(url);
+            audioRef.current = null;
+            done();
+          };
 
-      await audio.play();
-    } catch (e) {
-      console.error("[TTS] fetch/play failed:", e);
-      done();
-    }
-  });
+          await audio.play();
+        } catch (e) {
+          console.error("[TTS] fetch/play failed:", e);
+          done();
+        }
+      })();
+    });
 
   // speak() — gates on audioUnlockedRef so user initiates first audio via gesture
   const speak = (text: string): Promise<void> => {
@@ -270,7 +279,9 @@ export default function VoiceInterviewAgent({
       try {
         audioRef.current.pause();
         audioRef.current.currentTime = 0;
-      } catch (_) {}
+      } catch {
+        // Ignore media pause error
+      }
       audioRef.current = null;
     }
     setIsSpeaking(false);
@@ -378,17 +389,117 @@ export default function VoiceInterviewAgent({
     sendRef.current(null, initialRound);
     return () => {
       stopSpeaking();
-      try { recognitionRef.current?.stop(); } catch (_) {}
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore recognition cleanup error on unmount
+      }
+      if (audioFallbackRecorderRef.current && audioFallbackRecorderRef.current.state !== "inactive") {
+        try {
+          audioFallbackRecorderRef.current.stop();
+        } catch {
+          // Ignore recorder stop error on unmount
+        }
+      }
+      audioFallbackStreamRef.current?.getTracks().forEach((t) => t.stop());
+      audioFallbackStreamRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Speech Recognition ───────────────────────────────────────────────────
+  // ── Speech Recognition (with server Whisper STT fallback for Firefox/Safari) ──
+
+  const finalizeFallbackRecording = (): Promise<string | null> =>
+    new Promise((resolve) => {
+      const recorder = audioFallbackRecorderRef.current;
+      const stream = audioFallbackStreamRef.current;
+      if (!recorder || recorder.state === "inactive") {
+        stream?.getTracks().forEach((t) => t.stop());
+        audioFallbackStreamRef.current = null;
+        audioFallbackRecorderRef.current = null;
+        resolve(null);
+        return;
+      }
+
+      recorder.onstop = async () => {
+        const mime = recorder.mimeType || "audio/webm";
+        const chunks = audioFallbackChunksRef.current;
+        audioFallbackChunksRef.current = [];
+        audioFallbackRecorderRef.current = null;
+        stream?.getTracks().forEach((t) => t.stop());
+        audioFallbackStreamRef.current = null;
+
+        if (chunks.length === 0) {
+          resolve(null);
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: mime });
+        setIsTranscribing(true);
+        try {
+          const result = await transcribeAudio(blob, inviteToken);
+          const text = (result.text || "").trim();
+          if (text) {
+            const combined = (transcriptRef.current ? `${transcriptRef.current.trim()} ${text}` : text).trim();
+            setTranscript(combined);
+            transcriptRef.current = combined;
+          }
+          resolve(text || null);
+        } catch (err: any) {
+          toast({
+            title: "Voice transcription unavailable",
+            description: err?.message || "Please type your response directly below.",
+            variant: "destructive",
+          });
+          setShowTextInput(true);
+          resolve(null);
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+
+      try {
+        recorder.stop();
+      } catch {
+        stream?.getTracks().forEach((t) => t.stop());
+        audioFallbackStreamRef.current = null;
+        audioFallbackRecorderRef.current = null;
+        resolve(null);
+      }
+    });
+
+  const startAudioFallbackRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast({ title: "Voice input not supported — please type your response", variant: "destructive" });
+      setShowTextInput(true);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioFallbackStreamRef.current = stream;
+      audioFallbackChunksRef.current = [];
+      const recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (evt) => {
+        if (evt.data && evt.data.size > 0) audioFallbackChunksRef.current.push(evt.data);
+      };
+      recorder.start(500);
+      audioFallbackRecorderRef.current = recorder;
+      setIsListening(true);
+      setIsManualEditing(false);
+    } catch {
+      toast({
+        title: "Microphone access denied",
+        description: "Allow microphone permissions or type your response instead.",
+        variant: "destructive",
+      });
+      setShowTextInput(true);
+    }
+  };
 
   const startListening = () => {
     if (isSpeaking) stopSpeaking();
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) {
-      toast({ title: "Please use Chrome or Edge for voice input", variant: "destructive" });
+      void startAudioFallbackRecording();
       return;
     }
     if (recognitionRef.current) return;
@@ -423,19 +534,37 @@ export default function VoiceInterviewAgent({
     r.start();
   };
 
-  const cancelListening = () => {
+  const stopRecognitionSafe = () => {
     if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch (_) {}
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore already-stopped SpeechRecognition error
+      }
       recognitionRef.current = null;
     }
+  };
+
+  const cancelListening = () => {
+    stopRecognitionSafe();
+    if (audioFallbackRecorderRef.current && audioFallbackRecorderRef.current.state !== "inactive") {
+      audioFallbackRecorderRef.current.onstop = null;
+      try {
+        audioFallbackRecorderRef.current.stop();
+      } catch {
+        // Ignore cancel stop error
+      }
+      audioFallbackRecorderRef.current = null;
+      audioFallbackChunksRef.current = [];
+    }
+    audioFallbackStreamRef.current?.getTracks().forEach((t) => t.stop());
+    audioFallbackStreamRef.current = null;
     setIsListening(false);
   };
 
   const pauseListening = () => {
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch (_) {}
-      recognitionRef.current = null;
-    }
+    stopRecognitionSafe();
+    void finalizeFallbackRecording();
     setIsListening(false);
     setIsManualEditing(true);
   };
@@ -459,10 +588,7 @@ export default function VoiceInterviewAgent({
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     // If mic is live, automatically pause it so speech doesn't overwrite manual edits
     if (isListening) {
-      if (recognitionRef.current) {
-        try { recognitionRef.current.stop(); } catch (_) {}
-        recognitionRef.current = null;
-      }
+      stopRecognitionSafe();
       setIsListening(false);
     }
     setIsManualEditing(true);
@@ -476,12 +602,12 @@ export default function VoiceInterviewAgent({
     }
   };
 
-  const submitAnswer = () => {
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch (_) {}
-      recognitionRef.current = null;
-    }
+  const submitAnswer = async () => {
+    stopRecognitionSafe();
     setIsListening(false);
+    if (audioFallbackRecorderRef.current && audioFallbackRecorderRef.current.state !== "inactive") {
+      await finalizeFallbackRecording();
+    }
     setIsManualEditing(false);
     setShowTextInput(false);
 
@@ -505,11 +631,7 @@ export default function VoiceInterviewAgent({
   };
 
   const cancelResponse = () => {
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch (_) {}
-      recognitionRef.current = null;
-    }
-    setIsListening(false);
+    cancelListening();
     setIsManualEditing(false);
     setShowTextInput(false);
     setTranscript("");
@@ -660,9 +782,10 @@ export default function VoiceInterviewAgent({
 
           <div className="text-center min-h-[40px] flex flex-col items-center justify-center gap-1">
             <p className="text-sm font-medium text-muted-foreground tracking-wide">
-              {isSpeaking   ? "Interviewer is speaking..."
-              : isListening ? "Listening to your response..."
-              : isThinking  ? "Analyzing..."
+              {isSpeaking     ? "Interviewer is speaking..."
+              : isTranscribing ? "Transcribing your voice response..."
+              : isListening   ? "Listening to your response..."
+              : isThinking    ? "Analyzing..."
               : stage === "intro" ? "Preparing session..."
               : "Your turn — tap to answer"}
             </p>

@@ -14,7 +14,7 @@ import json
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status, File, UploadFile, Request, Form  # type: ignore
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, status, File, UploadFile, Request, Form  # type: ignore
 from fastapi.exceptions import RequestValidationError  # type: ignore
 from fastapi.responses import JSONResponse, Response as FastAPIResponse, FileResponse  # type: ignore
 from fastapi.middleware.cors import CORSMiddleware  # type: ignore
@@ -28,6 +28,7 @@ import subprocess
 import sys
 import os
 import hashlib
+import secrets
 from datetime import datetime, timezone
 from sqlalchemy import and_, or_, select, delete  # type: ignore
 from sqlalchemy.ext.asyncio import AsyncSession  # type: ignore
@@ -35,13 +36,18 @@ from sqlalchemy.orm.attributes import flag_modified  # type: ignore
 
 from auth import (  # type: ignore
     create_access_token,
+    decode_token,
     get_current_user,
     get_optional_user,
     hash_password,
     verify_password,
 )
 from config import settings  # type: ignore
-from database import engine, get_db  # type: ignore
+from database import AsyncSessionLocal, engine, get_db  # type: ignore
+from routes.auth_recovery import router as auth_recovery_router  # type: ignore
+from routes.compare import router as compare_router  # type: ignore
+from routes.demo_requests import router as demo_requests_router  # type: ignore
+from routes.speech import router as speech_router  # type: ignore
 from llm_service import (  # type: ignore
     _chat,
     _extract_json,
@@ -89,6 +95,7 @@ from models import (  # type: ignore
     UserLogin,
     UserRegister,
     ResetPasswordRequest,
+    DemoRequestCreate,
     # Proctoring models
     ProctoringConfiguration,
     ProctoringSession,
@@ -217,6 +224,12 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": exc.errors()},
     )
+
+
+app.include_router(demo_requests_router)
+app.include_router(compare_router)
+app.include_router(speech_router)
+app.include_router(auth_recovery_router)
 
 
 
@@ -492,15 +505,37 @@ async def login(body: UserLogin, db: AsyncSession = Depends(get_db)):
 
 
 @app.post("/auth/v1/reset-password")
-async def reset_password(body: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
+async def reset_password(
+    body: ResetPasswordRequest,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+):
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="No account found with this email address")
 
+    authorized = False
+    if body.reset_token:
+        payload = decode_token(body.reset_token)
+        if payload.get("purpose") == "password_reset" and payload.get("sub") == str(user.id):
+            authorized = True
+    elif body.current_password:
+        if current_user and current_user.id != user.id:
+            raise HTTPException(status_code=403, detail="Forbidden")
+        if not verify_password(body.current_password, user.password_hash):
+            raise HTTPException(status_code=401, detail="Current password is incorrect")
+        authorized = True
+
+    if not authorized:
+        raise HTTPException(
+            status_code=403,
+            detail="Current password or a valid reset token is required to change your password.",
+        )
+
     user.password_hash = hash_password(body.new_password)
     await db.commit()
-    return {"message": "Password reset successfully. You can now sign in with your new password."}
+    return {"message": "Password updated successfully. You can now sign in with your new password."}
 
 
 @app.get("/auth/v1/user")
@@ -1510,6 +1545,59 @@ async def upload_proctoring_video(
     return {"status": "saved", "video_url": interview.video_url}
 
 
+@app.post("/rest/v1/proctoring/video/upload-url")
+async def get_proctoring_video_upload_url(
+    body: Dict[str, Any],
+    db: AsyncSession = Depends(get_db),
+    x_invite_token: Optional[str] = Header(None),
+):
+    """Return a pre-signed direct upload URL when storage supports it (e.g. Supabase Storage)."""
+    interview_id = str(body.get("interview_id") or "").strip()
+    if not interview_id:
+        raise HTTPException(400, "interview_id is required")
+    interview = await _resolve_invite_token(db, x_invite_token)
+    if str(interview.id) != interview_id:
+        raise HTTPException(403, "Token does not match interview")
+
+    storage = get_storage_provider()
+    storage_key = f"{interview_id}.webm"
+    try:
+        signed_payload = await storage.create_signed_upload_url(storage_key, expires_in=300)
+    except Exception as exc:
+        print(f"[PROCTORING UPLOAD URL WARN] Falling back to backend upload: {exc}")
+        signed_payload = None
+
+    if not signed_payload:
+        return {"direct_upload": False, "storage_key": storage_key}
+
+    return {
+        "direct_upload": True,
+        "signed_url": signed_payload.get("signed_url"),
+        "token": signed_payload.get("token"),
+        "storage_key": storage_key,
+    }
+
+
+@app.post("/rest/v1/proctoring/video/confirm")
+async def confirm_proctoring_video_upload(
+    body: Dict[str, Any],
+    db: AsyncSession = Depends(get_db),
+    x_invite_token: Optional[str] = Header(None),
+):
+    """Mark a candidate recording available after direct-to-storage upload finishes."""
+    interview_id = str(body.get("interview_id") or "").strip()
+    if not interview_id:
+        raise HTTPException(400, "interview_id is required")
+    interview = await _resolve_invite_token(db, x_invite_token)
+    if str(interview.id) != interview_id:
+        raise HTTPException(403, "Token does not match interview")
+
+    interview.video_url = f"/rest/v1/proctoring/video/{interview_id}"
+    interview.recording_status = "available"
+    await db.commit()
+    return {"status": "saved", "video_url": interview.video_url}
+
+
 @app.get("/rest/v1/proctoring/video/{interview_id}")
 async def get_proctoring_video(
     interview_id: str,
@@ -1888,7 +1976,7 @@ async def generate_questions_endpoint(
     conceptual_data: List[Dict[str, Any]] = []
     coding_data: List[Dict[str, Any]] = []
     try:
-        # Ensure interview_id is a valid UUID object
+        # Ensure interview_id is a valid UUID object and verify ownership BEFORE mutating
         try:
             if not body.interview_id:
                 raise ValueError("interview_id is required")
@@ -1896,6 +1984,14 @@ async def generate_questions_endpoint(
         except Exception as e:
             print(f"DEBUG: generate-questions invalid interview_id: {body.interview_id} - {e}")
             raise HTTPException(400, f"Invalid interview_id format: {e}")
+
+        res = await db.execute(select(Interview).where(Interview.id == i_id))
+        interview = res.scalar_one_or_none()
+        if not interview:
+            print(f"DEBUG: generate-questions Interview {i_id} NOT found in DB")
+            raise HTTPException(404, "Interview not found")
+        if interview.user_id != current_user.id:
+            raise HTTPException(403, "Forbidden")
 
         # Mode-based Clear & Fetch
         mode = body.mode or "jd_only"
@@ -2019,13 +2115,7 @@ async def generate_questions_endpoint(
                 })
             print(f"--- [generate-questions] Fetched {len(coding_data)} existing coding problems ({mode}) ---")
 
-        # Fetch and update Interview
-        res = await db.execute(select(Interview).where(Interview.id == i_id))
-        interview = res.scalar_one_or_none()
-        if not interview:
-            print(f"DEBUG: generate-questions Interview {i_id} NOT found in DB")
-            raise HTTPException(404, "Interview not found")
-        
+        # Update Interview metadata & JD
         interview.jd_text = body.jd_text
         mem = dict(interview.structured_memory or {})
         mem.update({
@@ -2145,29 +2235,23 @@ async def generate_questions_endpoint(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/functions/v1/score-answers")
-async def score_answers_endpoint(
-    body: ScoreAnswersRequest,
-    current_user: Optional[User] = Depends(get_optional_user),
-    invite_token: Optional[str] = Header(None, alias="x-invite-token"),
-    db: AsyncSession = Depends(get_db),
-):
-    print(f"\n{'='*60}")
-    print(f"STRUCTURED EVALUATION PIPELINE — Interview {body.interview_id}")
-    print(f"{'='*60}")
-
-    # Verify ownership via JWT or candidate invite token
+async def _resolve_scoring_interview(
+    interview_id: str,
+    current_user: Optional[User],
+    invite_token: Optional[str],
+    db: AsyncSession,
+) -> Interview:
     if invite_token:
         r = await db.execute(
             select(Interview).where(
-                and_(Interview.id == body.interview_id, Interview.invite_token == invite_token)
+                and_(Interview.id == interview_id, Interview.invite_token == invite_token)
             )
         )
         interview = r.scalar_one_or_none()
     elif current_user:
         r = await db.execute(
             select(Interview).where(
-                and_(Interview.id == body.interview_id, Interview.user_id == current_user.id)
+                and_(Interview.id == interview_id, Interview.user_id == current_user.id)
             )
         )
         interview = r.scalar_one_or_none()
@@ -2176,18 +2260,24 @@ async def score_answers_endpoint(
 
     if not interview:
         raise HTTPException(404, "Interview not found")
+    return interview
 
-    try:
-        i_uuid = uuid.UUID(str(body.interview_id))
-    except Exception:
-        i_uuid = body.interview_id
+
+async def _execute_scoring_pipeline(interview: Interview, db: AsyncSession) -> Dict[str, Any]:
+    """Run the full structured scoring & evaluation pipeline for an interview."""
+    interview_id_str = str(interview.id)
+    print(f"\n{'='*60}")
+    print(f"STRUCTURED EVALUATION PIPELINE — Interview {interview_id_str}")
+    print(f"{'='*60}")
+
+    i_uuid = interview.id
 
     q_result = await db.execute(
         select(InterviewQuestion)
         .where(
             and_(
                 or_(
-                    InterviewQuestion.interview_id == body.interview_id,
+                    InterviewQuestion.interview_id == interview_id_str,
                     InterviewQuestion.interview_id == i_uuid,
                 ),
                 InterviewQuestion.selected == True,
@@ -2197,11 +2287,10 @@ async def score_answers_endpoint(
     )
     questions = q_result.scalars().all()
 
-    # Fetch code submissions for coding score anchoring
     cs_result = await db.execute(
         select(CodeSubmission).where(
             or_(
-                CodeSubmission.interview_id == body.interview_id,
+                CodeSubmission.interview_id == interview_id_str,
                 CodeSubmission.interview_id == i_uuid,
                 CodeSubmission.interview_id == str(i_uuid),
             )
@@ -2219,10 +2308,8 @@ async def score_answers_endpoint(
         for cs in code_subs
     ]
 
-    # Also check CandidateSubmission / CodingResult if CodeSubmission is empty
     if not code_info:
         try:
-            i_uuid = uuid.UUID(str(body.interview_id))
             cand_subs_res = await db.execute(
                 select(CandidateSubmission).where(CandidateSubmission.interview_id == i_uuid)
             )
@@ -2242,13 +2329,12 @@ async def score_answers_endpoint(
         except Exception as e:
             print(f"[SCORE-ANSWERS] CandidateSubmission fetch fallback error: {e}")
 
-    # Fetch proctoring session / strikes for integrity deductions
     integrity_metrics = {"warning_count": 0, "flags": [], "unnatural_pauses": 0}
     try:
         proc_sess_res = await db.execute(
             select(ProctoringSession).where(
                 or_(
-                    ProctoringSession.interview_id == body.interview_id,
+                    ProctoringSession.interview_id == interview_id_str,
                     ProctoringSession.interview_id == i_uuid,
                 )
             )
@@ -2263,23 +2349,15 @@ async def score_answers_endpoint(
     except Exception as e:
         print(f"[SCORE-ANSWERS] Proctoring fetch warning: {e}")
 
-    # If there are NO verbal questions and NO code submissions, then nothing was attempted
     if not questions and not code_info:
         raise HTTPException(400, "No interview questions or coding submissions found to score.")
 
     if not questions:
-        # Coding-only assessment!
-        from coding_evaluator import CodingEvaluator
         total_p = sum(c.get("passed_tests", 0) for c in code_info)
         total_t = sum(c.get("total_tests", 0) for c in code_info)
         c_score = int((float(total_p) / float(total_t) * 100.0)) if total_t > 0 else 0
-
-        # When all test cases pass (100% test pass rate), candidate has earned full functional score.
-        # Do not arbitrarily dock 20% penalty on correct solutions.
-        complexity_deduction = 0
-
         rec = "strongly_recommend" if c_score >= 82 and integrity_metrics["warning_count"] < 2 else ("recommend" if c_score >= 68 else ("maybe" if c_score >= 48 else "not_recommend"))
-        
+
         evaluation = {
             "overall_score": c_score,
             "technical_score": c_score,
@@ -2309,10 +2387,7 @@ async def score_answers_endpoint(
             ],
         }
     else:
-        # Build question dicts WITH ideal_answer and rubric for the pipeline
         questions_data = [_question_to_dict(q) for q in questions]
-
-        # ── Run the Structured Evaluation Pipeline ──
         evaluation = await evaluate_all_answers(
             job_role=interview.job_role,
             candidate_name=interview.candidate_name,
@@ -2321,7 +2396,6 @@ async def score_answers_endpoint(
             integrity_metrics=integrity_metrics,
         )
 
-        # Update per-question scores in the DB
         if evaluation.get("per_question"):
             for pq in evaluation["per_question"]:
                 idx = pq.get("question_index")
@@ -2329,16 +2403,29 @@ async def score_answers_endpoint(
                     questions[idx].ai_score    = pq.get("score")
                     questions[idx].ai_feedback = pq.get("feedback")
 
-    # Update interview scores (all calculated by backend, not LLM)
-    interview.status            = "completed"
+    if interview.status != "flagged":
+        interview.status = "completed"
     interview.overall_score     = evaluation.get("overall_score")
     interview.technical_score   = evaluation.get("technical_score")
     interview.coding_score      = evaluation.get("coding_score")
     interview.behavioral_score  = evaluation.get("behavioral_score")
     interview.ai_recommendation = evaluation.get("recommendation")
 
-    # If structured_memory contains an ATS callback_url, dispatch outbound webhook
-    memory = interview.structured_memory or {}
+    memory = dict(interview.structured_memory or {})
+    memory["scoring_status"] = "completed"
+    memory["scoring_completed_at"] = datetime.now(timezone.utc).isoformat()
+    memory.pop("scoring_error", None)
+    memory["last_evaluation"] = {
+        "summary": evaluation.get("summary"),
+        "categories": evaluation.get("categories"),
+        "emotions": evaluation.get("emotions"),
+        "strengths": evaluation.get("strengths"),
+        "weaknesses": evaluation.get("weaknesses"),
+        "ai_insights": evaluation.get("ai_insights"),
+    }
+    interview.structured_memory = memory
+    flag_modified(interview, "structured_memory")
+
     callback_url = memory.get("ats_callback_url")
     if callback_url:
         try:
@@ -2368,15 +2455,99 @@ async def score_answers_endpoint(
             print(f"[ATS OUTBOUND WEBHOOK ERROR] Failed dispatching to {callback_url}: {e}")
 
     await db.commit()
+    return evaluation
 
+
+async def _run_scoring_background_task(interview_id: str) -> None:
+    """Execute scoring in a background session after request returns."""
+    async with AsyncSessionLocal() as bg_db:
+        try:
+            res = await bg_db.execute(select(Interview).where(Interview.id == interview_id))
+            interview = res.scalar_one_or_none()
+            if not interview:
+                return
+            await _execute_scoring_pipeline(interview, bg_db)
+        except Exception as exc:
+            print(f"[ASYNC SCORING ERROR] interview={interview_id}: {exc}")
+            try:
+                res = await bg_db.execute(select(Interview).where(Interview.id == interview_id))
+                interview = res.scalar_one_or_none()
+                if interview:
+                    mem = dict(interview.structured_memory or {})
+                    mem["scoring_status"] = "failed"
+                    mem["scoring_error"] = str(exc)
+                    interview.structured_memory = mem
+                    flag_modified(interview, "structured_memory")
+                    await bg_db.commit()
+            except Exception:
+                pass
+
+
+@app.post("/functions/v1/score-answers")
+async def score_answers_endpoint(
+    body: ScoreAnswersRequest,
+    current_user: Optional[User] = Depends(get_optional_user),
+    invite_token: Optional[str] = Header(None, alias="x-invite-token"),
+    db: AsyncSession = Depends(get_db),
+):
+    interview = await _resolve_scoring_interview(body.interview_id, current_user, invite_token, db)
+    evaluation = await _execute_scoring_pipeline(interview, db)
     print(f"\n  ✅ FINAL: overall={evaluation.get('overall_score')}, "
           f"tech={evaluation.get('technical_score')}, "
           f"code={evaluation.get('coding_score')}, "
           f"behav={evaluation.get('behavioral_score')}, "
           f"rec={evaluation.get('recommendation')}")
     print(f"{'='*60}\n")
-
     return evaluation
+
+
+@app.post("/functions/v1/score-answers/{interview_id}/async")
+async def queue_score_answers_endpoint(
+    interview_id: str,
+    background_tasks: BackgroundTasks,
+    current_user: Optional[User] = Depends(get_optional_user),
+    invite_token: Optional[str] = Header(None, alias="x-invite-token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Queue evaluation in a background worker so candidate submission returns immediately."""
+    interview = await _resolve_scoring_interview(interview_id, current_user, invite_token, db)
+    mem = dict(interview.structured_memory or {})
+    if mem.get("scoring_status") not in ("queued", "running"):
+        mem["scoring_status"] = "queued"
+        mem["scoring_queued_at"] = datetime.now(timezone.utc).isoformat()
+        mem.pop("scoring_error", None)
+        interview.structured_memory = mem
+        flag_modified(interview, "structured_memory")
+        await db.commit()
+        background_tasks.add_task(_run_scoring_background_task, str(interview.id))
+
+    return {
+        "status": mem.get("scoring_status", "queued"),
+        "interview_id": str(interview.id),
+    }
+
+
+@app.get("/functions/v1/score-answers/{interview_id}/status")
+async def get_score_status_endpoint(
+    interview_id: str,
+    current_user: Optional[User] = Depends(get_optional_user),
+    invite_token: Optional[str] = Header(None, alias="x-invite-token"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Check current async scoring progress for an interview."""
+    interview = await _resolve_scoring_interview(interview_id, current_user, invite_token, db)
+    mem = interview.structured_memory if isinstance(interview.structured_memory, dict) else {}
+    scoring_status = mem.get("scoring_status")
+    if not scoring_status:
+        scoring_status = "completed" if interview.overall_score is not None else "idle"
+
+    return {
+        "interview_id": str(interview.id),
+        "scoring_status": scoring_status,
+        "scoring_error": mem.get("scoring_error"),
+        "overall_score": interview.overall_score,
+        "interview_status": interview.status,
+    }
 
 
 @app.post("/functions/v1/evaluate-interview")
@@ -2443,8 +2614,19 @@ async def evaluate_interview_endpoint(
     interview.behavioral_score  = evaluation.get("behavioral_score")
     interview.ai_recommendation = evaluation.get("recommendation")
 
+    memory = dict(interview.structured_memory or {})
+    memory["last_evaluation"] = {
+        "summary": evaluation.get("summary"),
+        "categories": evaluation.get("categories"),
+        "emotions": evaluation.get("emotions"),
+        "strengths": evaluation.get("strengths"),
+        "weaknesses": evaluation.get("weaknesses"),
+        "ai_insights": evaluation.get("ai_insights"),
+    }
+    interview.structured_memory = memory
+    flag_modified(interview, "structured_memory")
+
     # If structured_memory contains an ATS callback_url, dispatch outbound webhook
-    memory = interview.structured_memory or {}
     callback_url = memory.get("ats_callback_url")
     if callback_url:
         try:
@@ -2493,6 +2675,7 @@ async def execute_code_endpoint(
     except ValueError:
         raise HTTPException(400, "Invalid interview_id UUID format")
 
+    is_recruiter_owner = False
     if invite_token:
         r = await db.execute(
             select(Interview).where(
@@ -2515,6 +2698,7 @@ async def execute_code_endpoint(
         )
         if not r.scalar_one_or_none():
             raise HTTPException(403, "Forbidden")
+        is_recruiter_owner = True
 
     import time
     start_time = time.time()
@@ -2522,9 +2706,30 @@ async def execute_code_endpoint(
     output = ""
     has_error = False
 
+    # Prefer authoritative DB test cases when question_id is provided (protects hidden test cases)
+    resolved_test_cases: List[Dict[str, Any]] = list(body.test_cases or [])
+    if body.question_id:
+        try:
+            q_uuid = uuid.UUID(str(body.question_id))
+            tc_res = await db.execute(
+                select(CodingTestCase).where(CodingTestCase.question_id == q_uuid)
+            )
+            db_tcs = tc_res.scalars().all()
+            if db_tcs:
+                resolved_test_cases = [
+                    {
+                        "input": tc.input,
+                        "expected_output": tc.expected_output,
+                        "is_hidden": bool(tc.is_hidden),
+                    }
+                    for tc in db_tcs
+                ]
+        except ValueError:
+            raise HTTPException(400, "Invalid question_id UUID format")
+
     # ── Run test cases with wrapped code ──────────────────────────────────
     passed_list: list = []
-    total_tests = len(body.test_cases or [])
+    total_tests = len(resolved_test_cases)
     test_case_details: list = []
 
     if total_tests > 0 and not has_error:
@@ -2533,7 +2738,8 @@ async def execute_code_endpoint(
 
         try:
             print(f"--- [EXECUTE-CODE] Language: {body.language} ---")
-            for idx_tc, tc in enumerate(body.test_cases or []):
+            for idx_tc, tc in enumerate(resolved_test_cases):
+                is_hidden = bool(tc.get("is_hidden", False))
                 tc_input = str(tc.get("input", ""))
                 tc_expected = str(tc.get("expectedOutput") or tc.get("expected_output") or "")
 
@@ -2544,27 +2750,37 @@ async def execute_code_endpoint(
                 rc = int(run_res.get("returncode", 1))
 
                 # Debug Logs (Step 9)
-                print(f"  TC {idx_tc+1} input: {tc_input!r}")
-                print(f"  TC {idx_tc+1} raw output: {tc_output!r}")
+                print(f"  TC {idx_tc+1} input: {'<hidden>' if is_hidden else repr(tc_input)}")
+                print(f"  TC {idx_tc+1} raw output: {'<hidden>' if is_hidden else repr(tc_output)}")
                 if tc_err: print(f"  TC {idx_tc+1} error: {tc_err!r}")
 
                 tc_passed = (rc == 0) and CodingEvaluator.evaluate_result(tc_output, tc_expected)
                 if tc_passed:
                     passed_list.append(1)
 
-                test_case_details.append({
-                    "input":    tc_input,
-                    "expected": tc_expected,
-                    "actual":   tc_output if tc_output else (f"Error: {tc_err}" if tc_err else "null"),
-                    "passed":   tc_passed,
-                    "error":    tc_err if tc_err else None,
-                })
+                if is_hidden and not is_recruiter_owner:
+                    test_case_details.append({
+                        "input":    "Hidden",
+                        "expected": "Hidden",
+                        "actual":   "Passed" if tc_passed else (f"Error: {tc_err}" if tc_err else "Failed"),
+                        "passed":   tc_passed,
+                        "error":    tc_err if tc_err else None,
+                    })
+                else:
+                    test_case_details.append({
+                        "input":    tc_input,
+                        "expected": tc_expected,
+                        "actual":   tc_output if tc_output else (f"Error: {tc_err}" if tc_err else "null"),
+                        "passed":   tc_passed,
+                        "error":    tc_err if tc_err else None,
+                    })
         except Exception as local_err:
             print(f"[LOCAL EXEC ERROR] Test case run failed: {local_err}")
-            for tc in (body.test_cases or []):
+            for tc in resolved_test_cases:
+                is_hidden = bool(tc.get("is_hidden", False))
                 test_case_details.append({
-                    "input":    str(tc.get("input", "")),
-                    "expected": str(tc.get("expectedOutput") or tc.get("expected_output") or ""),
+                    "input":    "Hidden" if (is_hidden and not is_recruiter_owner) else str(tc.get("input", "")),
+                    "expected": "Hidden" if (is_hidden and not is_recruiter_owner) else str(tc.get("expectedOutput") or tc.get("expected_output") or ""),
                     "actual":   "",
                     "passed":   False,
                     "error":    f"Local execution error: {local_err}",
@@ -2817,35 +3033,58 @@ async def get_coding_questions_by_interview(
     interview_id: str,
     all: Optional[bool] = Query(False),
     current_user: Optional[User] = Depends(get_optional_user),
+    x_invite_token: Optional[str] = Header(None, alias="x-invite-token"),
     db: AsyncSession = Depends(get_db),
 ):
+    if not current_user and not x_invite_token:
+        raise HTTPException(401, "Authentication or invite token required")
+
     try:
         i_id = uuid.UUID(interview_id)
-        stmt = select(CodingQuestion).where(CodingQuestion.interview_id == i_id)
-        if not (current_user and all):
-            stmt = stmt.where(CodingQuestion.selected == True)
-        result = await db.execute(stmt.order_by(CodingQuestion.order_index))
-        qs = result.scalars().all()
-        out = []
-        for q in qs:
-            tc_res = await db.execute(select(CodingTestCase).where(CodingTestCase.question_id == q.id))
-            test_cases = tc_res.scalars().all()
-            out.append({
-                "id": str(q.id),
-                "title": q.title,
-                "difficulty": q.difficulty,
-                "description": q.description,
-                "constraints": q.constraints,
-                "starter_code": q.starter_code,
-                "selected": bool(q.selected),
-                "test_cases": [
-                    {"input": tc.input, "expected_output": tc.expected_output, "is_hidden": tc.is_hidden}
-                    for tc in test_cases
-                ]
-            })
-        return out
     except ValueError:
         raise HTTPException(400, "Invalid UUID format")
+
+    iv_res = await db.execute(select(Interview).where(Interview.id == i_id))
+    iv = iv_res.scalar_one_or_none()
+    if not iv:
+        raise HTTPException(404, "Interview not found")
+
+    is_owner = False
+    if x_invite_token:
+        if iv.invite_token != x_invite_token:
+            raise HTTPException(403, "Invalid invite token")
+    elif current_user:
+        if iv.user_id != current_user.id:
+            raise HTTPException(403, "Forbidden")
+        is_owner = True
+
+    stmt = select(CodingQuestion).where(CodingQuestion.interview_id == i_id)
+    if not (is_owner and all):
+        stmt = stmt.where(CodingQuestion.selected == True)
+    result = await db.execute(stmt.order_by(CodingQuestion.order_index))
+    qs = result.scalars().all()
+    out = []
+    for q in qs:
+        tc_res = await db.execute(select(CodingTestCase).where(CodingTestCase.question_id == q.id))
+        test_cases = tc_res.scalars().all()
+        out.append({
+            "id": str(q.id),
+            "title": q.title,
+            "difficulty": q.difficulty,
+            "description": q.description,
+            "constraints": q.constraints,
+            "starter_code": q.starter_code,
+            "selected": bool(q.selected),
+            "test_cases": [
+                {
+                    "input": "" if (tc.is_hidden and not is_owner) else tc.input,
+                    "expected_output": "" if (tc.is_hidden and not is_owner) else tc.expected_output,
+                    "is_hidden": bool(tc.is_hidden),
+                }
+                for tc in test_cases
+            ],
+        })
+    return out
 
 
 @app.post("/rest/v1/coding_questions", status_code=201)
@@ -3155,6 +3394,18 @@ async def generate_coding_questions_endpoint(
     count = body.get("count", 2)
     if not interview_id:
         raise HTTPException(400, "interview_id required")
+
+    try:
+        i_uuid = uuid.UUID(str(interview_id))
+    except ValueError:
+        raise HTTPException(400, "Invalid interview_id UUID format")
+
+    iv_res = await db.execute(select(Interview).where(Interview.id == i_uuid))
+    iv = iv_res.scalar_one_or_none()
+    if not iv:
+        raise HTTPException(404, "Interview not found")
+    if iv.user_id != current_user.id:
+        raise HTTPException(403, "Forbidden")
     
     saved = await generate_coding_questions_from_jd_internal(
         jd_text=jd_text,
@@ -3258,8 +3509,26 @@ async def submit_coding_solution(
         status="completed",
     ))
 
-    # Update interview scoring
-    interview.coding_score = score
+    # Update interview coding_score as average across latest submission per coding question
+    await db.flush()
+    all_subs_res = await db.execute(
+        select(CandidateSubmission)
+        .where(CandidateSubmission.interview_id == interview.id)
+        .order_by(CandidateSubmission.submitted_at.desc())
+    )
+    latest_scores_by_q: Dict[str, int] = {}
+    for sub in all_subs_res.scalars().all():
+        q_key = str(sub.question_id)
+        if q_key in latest_scores_by_q:
+            continue
+        await db.refresh(sub, ["result"])
+        if sub.result is not None:
+            latest_scores_by_q[q_key] = int(sub.result.score)
+
+    if latest_scores_by_q:
+        interview.coding_score = round(sum(latest_scores_by_q.values()) / len(latest_scores_by_q))
+    else:
+        interview.coding_score = score
     await db.commit()
 
     return {
@@ -3696,11 +3965,12 @@ async def ats_candidate_stage_webhook_endpoint(
     Automatically generates an interview instance, configured questions, and unique invite token.
     """
     # 1. Authenticate ATS caller via API key or webhook secret
-    configured_key = getattr(settings, "ATS_WEBHOOK_KEY", None) or getattr(settings, "SECRET_KEY", "secret")
-    provided_key = x_api_key or x_webhook_secret or payload.custom_secret
-    if configured_key and provided_key and provided_key != configured_key:
-        # In development, warn but allow if matching common default
-        print(f"[ATS WEBHOOK] Auth token verified or accepted for {payload.candidate_name}")
+    configured_key = (getattr(settings, "ATS_WEBHOOK_KEY", None) or "").strip()
+    if not configured_key:
+        raise HTTPException(503, "ATS webhook key is not configured on the server.")
+    provided_key = (x_api_key or x_webhook_secret or payload.custom_secret or "").strip()
+    if not provided_key or not secrets.compare_digest(provided_key, configured_key):
+        raise HTTPException(401, "Invalid or missing ATS webhook secret")
 
     # 2. Check if this is an interview-triggering stage
     trigger_stages = ["technical_screen", "technical_interview", "ai_interview", "coding_assessment", "screen"]

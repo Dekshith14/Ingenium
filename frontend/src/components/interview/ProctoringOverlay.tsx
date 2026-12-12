@@ -128,7 +128,9 @@ export function ProctoringOverlay({
                 onClick={() => {
                   try {
                     document.documentElement.requestFullscreen?.().catch(() => {});
-                  } catch (_) {}
+                  } catch {
+                    // Ignore fullscreen rejection when browser blocks non-gesture requests
+                  }
                 }}
                 className="w-full py-1 px-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-[10px] text-primary font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >

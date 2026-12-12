@@ -46,6 +46,18 @@ class Settings(BaseSettings):
     FRONTEND_ORIGIN: str = "http://localhost:8080"
     CORS_ORIGIN_REGEX: str = r"^https://ingenium(?:-[a-z0-9-]+)*\.vercel\.app$"
 
+    # ATS Inbound Webhook Key
+    ATS_WEBHOOK_KEY: Optional[str] = None
+
+    # Optional transactional email delivery (Resend API or SMTP)
+    RESEND_API_KEY: Optional[str] = None
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    EMAIL_FROM: Optional[str] = None
+    DEMO_NOTIFICATION_EMAIL: Optional[str] = None
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @property

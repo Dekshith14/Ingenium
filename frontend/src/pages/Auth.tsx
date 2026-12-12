@@ -1,18 +1,23 @@
-import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { motion, AnimatePresence } from "framer-motion";
-import { Brain, Mail, Lock, User, ArrowRight, Eye, EyeOff, KeyRound, ArrowLeft } from "lucide-react";
+import { motion } from "framer-motion";
+import { Mail, Lock, User, ArrowRight, Eye, EyeOff, KeyRound, ArrowLeft } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
+import { requestPasswordReset } from "@/lib/api";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
-type AuthMode = "signin" | "signup" | "forgot";
+type AuthMode = "signin" | "signup" | "forgot" | "reset_token";
 
 export default function Auth() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [mode, setMode] = useState<AuthMode>("signin");
+  const [forgotMethod, setForgotMethod] = useState<"email_link" | "current_password">("email_link");
+  const [resetToken, setResetToken] = useState<string>("");
   const [email, setEmail] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -23,6 +28,17 @@ export default function Auth() {
   const { signIn, signUp, resetPassword } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
+
+  useEffect(() => {
+    const paramMode = searchParams.get("mode");
+    const paramToken = searchParams.get("token");
+    const paramEmail = searchParams.get("email");
+    if (paramEmail && !email) setEmail(paramEmail);
+    if (paramMode === "reset" && paramToken) {
+      setResetToken(paramToken);
+      setMode("reset_token");
+    }
+  }, [searchParams, email]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +60,24 @@ export default function Auth() {
         toast({ title: "Account created!", description: "Welcome to Ingenium." });
         navigate("/dashboard");
       }
-    } else if (mode === "forgot") {
+    } else if (mode === "forgot" && forgotMethod === "email_link") {
+      try {
+        const res = await requestPasswordReset(email);
+        toast({
+          title: res.email_dispatched ? "Reset link sent" : "Reset instructions",
+          description: res.message,
+        });
+        if (res.email_dispatched) {
+          setMode("signin");
+        }
+      } catch (err: any) {
+        toast({
+          title: "Reset request failed",
+          description: err?.message || "Please try again.",
+          variant: "destructive",
+        });
+      }
+    } else if (mode === "forgot" || mode === "reset_token") {
       if (password !== confirmPassword) {
         toast({
           title: "Passwords do not match",
@@ -55,7 +88,12 @@ export default function Auth() {
         return;
       }
 
-      const { error } = await resetPassword(email, password);
+      const { error } = await resetPassword(
+        email,
+        password,
+        mode === "forgot" ? currentPassword : undefined,
+        mode === "reset_token" ? resetToken : undefined
+      );
       if (error) {
         toast({ title: "Reset failed", description: error.message, variant: "destructive" });
       } else {
@@ -64,6 +102,9 @@ export default function Auth() {
           description: "You can now sign in with your new password.",
         });
         setMode("signin");
+        setResetToken("");
+        setSearchParams({});
+        setCurrentPassword("");
         setPassword("");
         setConfirmPassword("");
       }
@@ -101,12 +142,40 @@ export default function Auth() {
             {mode === "signin" && "Recruiter Sign In"}
             {mode === "signup" && "Create Recruiter Account"}
             {mode === "forgot" && "Reset Password"}
+            {mode === "reset_token" && "Set New Password"}
           </h2>
           <p className="text-xs text-muted-foreground text-center mb-6">
             {mode === "signin" && "Sign in to access your candidate operations console"}
             {mode === "signup" && "Set up your technical hiring workspace"}
-            {mode === "forgot" && "Enter your email address to reset your password"}
+            {mode === "forgot" &&
+              (forgotMethod === "email_link"
+                ? "Request a secure reset link via email"
+                : "Verify your current password to set a new one")}
+            {mode === "reset_token" && "Choose a strong new password for your account"}
           </p>
+
+          {mode === "forgot" && (
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-secondary/70 border border-border/50 mb-4 text-xs">
+              <button
+                type="button"
+                onClick={() => setForgotMethod("email_link")}
+                className={`py-1.5 rounded-md font-medium transition-colors ${
+                  forgotMethod === "email_link" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground"
+                }`}
+              >
+                Email Reset Link
+              </button>
+              <button
+                type="button"
+                onClick={() => setForgotMethod("current_password")}
+                className={`py-1.5 rounded-md font-medium transition-colors ${
+                  forgotMethod === "current_password" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground"
+                }`}
+              >
+                Current Password
+              </button>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Full Name for Sign Up */}
@@ -137,17 +206,33 @@ export default function Auth() {
               />
             </div>
 
+            {/* Current password (when verifying via current password) */}
+            {mode === "forgot" && forgotMethod === "current_password" && (
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <input
+                  type="password"
+                  placeholder="Current password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                  className="w-full h-11 rounded-lg bg-secondary/80 border border-border/60 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
+                />
+              </div>
+            )}
+
             {/* Password input with unmask eye icon */}
+            {(mode !== "forgot" || forgotMethod === "current_password") && (
             <div className="space-y-1">
               <div className="relative">
-                {mode === "forgot" ? (
+                {mode === "forgot" || mode === "reset_token" ? (
                   <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 ) : (
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 )}
                 <input
                   type={showPassword ? "text" : "password"}
-                  placeholder={mode === "forgot" ? "New password" : "Password"}
+                  placeholder={mode === "forgot" || mode === "reset_token" ? "New password" : "Password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -184,9 +269,10 @@ export default function Auth() {
                 </div>
               )}
             </div>
+            )}
 
-            {/* Confirm Password (only for Forgot Password flow) */}
-            {mode === "forgot" && (
+            {/* Confirm Password (for password change or token reset) */}
+            {((mode === "forgot" && forgotMethod === "current_password") || mode === "reset_token") && (
               <div className="relative">
                 <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
@@ -221,6 +307,8 @@ export default function Auth() {
                 ? "Sign In"
                 : mode === "signup"
                 ? "Create Account"
+                : mode === "forgot" && forgotMethod === "email_link"
+                ? "Send Reset Link"
                 : "Reset Password"}
               <ArrowRight className="h-4 w-4 ml-1.5" />
             </Button>
@@ -228,11 +316,13 @@ export default function Auth() {
 
           {/* Bottom Switch Links */}
           <div className="mt-6 pt-5 border-t border-border/30 text-center space-y-2">
-            {mode === "forgot" ? (
+            {mode === "forgot" || mode === "reset_token" ? (
               <button
                 type="button"
                 onClick={() => {
                   setMode("signin");
+                  setResetToken("");
+                  setSearchParams({});
                   setPassword("");
                   setConfirmPassword("");
                 }}

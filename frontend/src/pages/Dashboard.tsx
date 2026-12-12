@@ -18,10 +18,12 @@ import {
   Edit2,
   ArrowUpDown,
   Briefcase,
+  GitCompare,
+  Mail,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { getInterviews, deleteInterview } from "@/lib/api";
+import { getInterviews, deleteInterview, sendCandidateInviteEmail } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { EditInterviewModal } from "@/components/interview/EditInterviewModal";
 
@@ -124,6 +126,8 @@ export default function Dashboard() {
   const [sortAsc, setSortAsc] = useState(false);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [editingInterviewId, setEditingInterviewId] = useState<string | null>(null);
+  const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
+  const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) navigate("/auth");
@@ -174,6 +178,65 @@ export default function Dashboard() {
     setCopiedToken(inviteToken);
     toast({ title: "Candidate link copied to clipboard" });
     setTimeout(() => setCopiedToken(null), 2000);
+  };
+
+  const toggleCompareSelection = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedForCompare((prev) =>
+      prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : prev.length >= 10
+        ? prev
+        : [...prev, id]
+    );
+  };
+
+  const handleCompareSelected = () => {
+    if (selectedForCompare.length < 2) {
+      toast({
+        title: "Select at least 2 candidates",
+        description: "Check two or more rows to compare candidates side-by-side.",
+      });
+      return;
+    }
+    navigate(`/compare?ids=${selectedForCompare.join(",")}`);
+  };
+
+  const handleCompareTopCandidates = () => {
+    const topIds = filteredInterviews
+      .filter((i) => typeof i.overall_score === "number" && !isNaN(i.overall_score))
+      .sort((a, b) => Number(b.overall_score) - Number(a.overall_score))
+      .slice(0, 4)
+      .map((i) => i.id);
+    if (topIds.length < 2) {
+      navigate("/compare");
+      return;
+    }
+    navigate(`/compare?ids=${topIds.join(",")}`);
+  };
+
+  const handleSendInviteEmail = async (interviewId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSendingInviteId(interviewId);
+    try {
+      const res = await sendCandidateInviteEmail(interviewId);
+      if (res.sent) {
+        toast({ title: "Invite email sent", description: `Delivered to ${res.recipient}` });
+      } else {
+        toast({
+          title: "Email server not configured",
+          description: res.detail || "Use Copy Link to share the assessment URL manually.",
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Unable to send invite",
+        description: err?.message || "Please verify candidate email address.",
+        variant: "destructive",
+      });
+    } finally {
+      setSendingInviteId(null);
+    }
   };
 
   // Distinct roles for dropdown
@@ -286,7 +349,17 @@ export default function Dashboard() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {scoredInterviews.length >= 2 && (
+              <Button
+                variant="outline"
+                size="default"
+                onClick={handleCompareTopCandidates}
+                className="h-10 px-4 text-sm font-medium gap-2 rounded-lg border-border/70"
+              >
+                <GitCompare className="h-4 w-4 text-primary" /> Compare Top
+              </Button>
+            )}
             <Link to="/interview">
               <Button
                 variant="default"
@@ -510,12 +583,64 @@ export default function Dashboard() {
           </div>
         </section>
 
+        {/* Candidate Selection Compare Bar */}
+        {selectedForCompare.length > 0 && (
+          <div className="mb-3 rounded-lg border border-primary/40 bg-primary/5 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium">
+              <GitCompare className="h-4 w-4 text-primary" />
+              <span>
+                {selectedForCompare.length} candidate{selectedForCompare.length === 1 ? "" : "s"} selected
+              </span>
+              {selectedForCompare.length === 1 && (
+                <span className="text-muted-foreground">(select at least 1 more to compare)</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedForCompare([])}
+                className="h-7 text-xs"
+              >
+                Clear
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleCompareSelected}
+                disabled={selectedForCompare.length < 2}
+                className="h-7 text-xs gap-1.5"
+              >
+                <GitCompare className="h-3.5 w-3.5" />
+                Compare Selected ({selectedForCompare.length})
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Candidate Assessments Table */}
         <section className="bg-card rounded-lg border border-border/50 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-border/50 bg-secondary/30 text-xs font-medium text-muted-foreground">
+                  <th scope="col" className="py-2.5 pl-4 pr-1 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible candidates for comparison"
+                      checked={
+                        filteredInterviews.length > 0 &&
+                        filteredInterviews.slice(0, 10).every((i) => selectedForCompare.includes(i.id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedForCompare(filteredInterviews.slice(0, 10).map((i) => i.id));
+                        } else {
+                          setSelectedForCompare([]);
+                        }
+                      }}
+                      className="rounded border-border accent-primary cursor-pointer"
+                    />
+                  </th>
                   <th scope="col" className="py-2.5 px-4 w-[280px]">
                     Candidate
                   </th>
@@ -556,7 +681,7 @@ export default function Dashboard() {
               <tbody className="divide-y divide-border/30 text-xs">
                 {filteredInterviews.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-16 px-4">
+                    <td colSpan={8} className="text-center py-16 px-4">
                       <div className="max-w-sm mx-auto text-center space-y-2">
                         <p className="text-sm font-medium text-foreground">
                           {interviews.length === 0 ? "No assessments created yet" : "No matching assessments found"}
@@ -618,8 +743,20 @@ export default function Dashboard() {
                       <tr
                         key={interview.id}
                         onClick={() => navigate(`/results?id=${interview.id}`)}
-                        className="group hover:bg-secondary/40 cursor-pointer transition-colors"
+                        className={`group hover:bg-secondary/40 cursor-pointer transition-colors ${
+                          selectedForCompare.includes(interview.id) ? "bg-primary/5" : ""
+                        }`}
                       >
+                        <td className="py-3 pl-4 pr-1" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${displayName} for comparison`}
+                            checked={selectedForCompare.includes(interview.id)}
+                            onChange={() => {}}
+                            onClick={(e) => toggleCompareSelection(interview.id, e)}
+                            className="rounded border-border accent-primary cursor-pointer"
+                          />
+                        </td>
                         {/* Candidate Name & Info */}
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
@@ -713,6 +850,23 @@ export default function Dashboard() {
                         {/* Actions */}
                         <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1">
+                            {interview.invite_token && interview.candidate_email && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-secondary rounded"
+                                title="Email Candidate Invite Link"
+                                disabled={sendingInviteId === interview.id}
+                                onClick={(e) => handleSendInviteEmail(interview.id, e)}
+                              >
+                                {sendingInviteId === interview.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Mail className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                            )}
+
                             {interview.invite_token && (
                               <Button
                                 variant="ghost"

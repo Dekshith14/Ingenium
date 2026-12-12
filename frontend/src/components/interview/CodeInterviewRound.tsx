@@ -100,7 +100,7 @@ export default function CodeInterviewRound({ interviewId, inviteToken, question,
     setTestCaseResults([]);
     setActiveTab("results");
     try {
-      const res = await executeCode(interviewId, code, language, normalizedTestCases, inviteToken);
+      const res = await executeCode(interviewId, code, language, normalizedTestCases, inviteToken, question.id);
       setResults(res);
 
       // Use per-test-case details from backend response if available

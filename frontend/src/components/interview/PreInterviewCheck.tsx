@@ -142,7 +142,9 @@ export function PreInterviewCheck({
               };
               requestAnimationFrame(updateMicMeter);
             }
-          } catch (_) {}
+          } catch {
+            // AudioContext mic meter is optional on restricted browsers
+          }
         } else {
           setMicOk(false);
         }
@@ -201,7 +203,9 @@ export function PreInterviewCheck({
           setAudioDevices(aList);
           if (!selectedVideoId && vList.length > 0) setSelectedVideoId(vList[0].deviceId);
           if (!selectedAudioId && aList.length > 0) setSelectedAudioId(aList[0].deviceId);
-        } catch (_) {}
+        } catch {
+          // Device enumeration is best-effort
+        }
 
       } catch (mediaErr: any) {
         if (isMounted) {

@@ -10,10 +10,10 @@ const mockRecordProctoringEvent = vi.fn();
 const mockSendInterviewMessage = vi.fn();
 
 vi.mock("@/lib/api", () => ({
-  getProctoringSession: (...args: any[]) => mockGetProctoringSession(...args),
-  getProctoringEvents: (...args: any[]) => mockGetProctoringEvents(...args),
-  recordProctoringEvent: (...args: any[]) => mockRecordProctoringEvent(...args),
-  sendInterviewMessage: (...args: any[]) => mockSendInterviewMessage(...args),
+  getProctoringSession: (...args: unknown[]) => mockGetProctoringSession(...args),
+  getProctoringEvents: (...args: unknown[]) => mockGetProctoringEvents(...args),
+  recordProctoringEvent: (...args: unknown[]) => mockRecordProctoringEvent(...args),
+  sendInterviewMessage: (...args: unknown[]) => mockSendInterviewMessage(...args),
 }));
 
 vi.mock("@/hooks/useAuthorizedVideoUrl", () => ({
@@ -22,7 +22,7 @@ vi.mock("@/hooks/useAuthorizedVideoUrl", () => ({
 
 const mockCreateResilientFaceDetector = vi.fn();
 vi.mock("@/lib/faceDetector", () => ({
-  createResilientFaceDetector: (...args: any[]) => mockCreateResilientFaceDetector(...args),
+  createResilientFaceDetector: (...args: unknown[]) => mockCreateResilientFaceDetector(...args),
 }));
 
 vi.mock("@/hooks/use-toast", () => ({
@@ -33,6 +33,7 @@ import { IntegrityReport } from "@/components/interview/IntegrityReport";
 import VoiceInterviewAgent from "@/components/interview/VoiceInterviewAgent";
 import { useProctoringEngine } from "@/hooks/useProctoringEngine";
 import { VideoPlaybackCard } from "@/components/interview/VideoPlaybackCard";
+import { ExecutiveDossier } from "@/components/interview/ExecutiveDossier";
 
 // ── 1. IntegrityReport Hook Order Fix ────────────────────────────────────────
 
@@ -182,7 +183,7 @@ describe("useProctoringEngine", () => {
 
     class MockMediaRecorder {
       state: "inactive" | "recording" = "inactive";
-      ondataavailable: ((e: any) => void) | null = null;
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
       private listeners: Record<string, Array<() => void>> = {};
       static isTypeSupported() {
         return true;
@@ -203,7 +204,7 @@ describe("useProctoringEngine", () => {
         (this.listeners["stop"] || []).forEach((cb) => cb());
       }
     }
-    (global as any).MediaRecorder = MockMediaRecorder;
+    (globalThis as unknown as { MediaRecorder: typeof MockMediaRecorder }).MediaRecorder = MockMediaRecorder;
   });
 
   afterEach(() => {
@@ -244,7 +245,7 @@ describe("useProctoringEngine", () => {
           {showVideo && (
             <video
               ref={(el) => {
-                (engine.videoRef as any).current = el;
+                (engine.videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
                 if (el) {
                   Object.defineProperty(el, "readyState", { configurable: true, value: 4 });
                   Object.defineProperty(el, "videoWidth", { configurable: true, value: 480 });
@@ -306,5 +307,47 @@ describe("VideoPlaybackCard", () => {
 
     expect(screen.queryByText(/Infinity|NaN/i)).not.toBeInTheDocument();
     expect(screen.getByText("00:00 / 00:00")).toBeInTheDocument();
+  });
+});
+
+// ── 5. ExecutiveDossier Real Test Case & Proctoring Rendering ────────────────
+
+describe("ExecutiveDossier", () => {
+  it("renders passed_test_cases / total_test_cases and real warning counts", () => {
+    render(
+      <ExecutiveDossier
+        interview={{
+          id: "inv-dossier-1",
+          candidate_name: "Ada Lovelace",
+          job_role: "Backend Engineer",
+          created_at: "2026-12-12T10:00:00Z",
+          overall_score: 78,
+        }}
+        evaluation={{
+          overall_score: 78,
+          summary: "Strong systems knowledge with room to improve edge cases.",
+          categories: [{ name: "Algorithms", score: 80, justification: "Clean approach" }],
+          strengths: ["Clear problem decomposition"],
+          weaknesses: ["Missed empty array edge case"],
+        }}
+        codingResults={[
+          {
+            question_title: "Two Sum",
+            language: "python",
+            score: 67,
+            passed_test_cases: 2,
+            total_test_cases: 3,
+          },
+        ]}
+        integrityData={{
+          warning_count: 2,
+          status: "terminated_violation",
+        }}
+      />
+    );
+
+    expect(screen.getByText("2/3 Tests")).toBeInTheDocument();
+    expect(screen.getByText("2 Strikes")).toBeInTheDocument();
+    expect(screen.getByText("Terminated (Violation)")).toBeInTheDocument();
   });
 });

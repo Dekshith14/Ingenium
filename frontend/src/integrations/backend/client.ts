@@ -323,10 +323,20 @@ const auth = {
     return { data: { session, user: session.user }, error: null };
   },
 
-  async resetPassword({ email, new_password }: { email: string; new_password: string }) {
+  async resetPassword({
+    email,
+    new_password,
+    current_password,
+    reset_token,
+  }: {
+    email: string;
+    new_password: string;
+    current_password?: string;
+    reset_token?: string;
+  }) {
     const { data, error } = await apiFetch<any>("/auth/v1/reset-password", {
       method: "POST",
-      body: JSON.stringify({ email, new_password }),
+      body: JSON.stringify({ email, new_password, current_password, reset_token }),
     });
     return { data, error };
   },

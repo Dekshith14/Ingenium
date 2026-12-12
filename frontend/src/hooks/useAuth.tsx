@@ -26,7 +26,12 @@ interface AuthContextType {
   loading: boolean;
   signUp: (email: string, password: string, fullName: string) => Promise<{ error: any }>;
   signIn: (email: string, password: string) => Promise<{ error: any }>;
-  resetPassword: (email: string, newPassword: string) => Promise<{ error: any }>;
+  resetPassword: (
+    email: string,
+    newPassword: string,
+    currentPassword?: string,
+    resetToken?: string
+  ) => Promise<{ error: any }>;
   signOut: () => Promise<void>;
 }
 
@@ -71,8 +76,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error };
   };
 
-  const resetPassword = async (email: string, newPassword: string) => {
-    const { error } = await supabase.auth.resetPassword({ email, new_password: newPassword });
+  const resetPassword = async (
+    email: string,
+    newPassword: string,
+    currentPassword?: string,
+    resetToken?: string
+  ) => {
+    const { error } = await supabase.auth.resetPassword({
+      email,
+      new_password: newPassword,
+      current_password: currentPassword,
+      reset_token: resetToken,
+    });
     return { error };
   };
 

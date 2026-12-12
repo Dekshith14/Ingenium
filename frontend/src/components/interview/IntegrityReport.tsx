@@ -21,16 +21,30 @@ import {
   Users
 } from "lucide-react";
 import { getProctoringSession, getProctoringEvents } from "@/lib/api";
+import type { ProctoringEventItem, ProctoringSessionSummary } from "@/types/interview";
 
 interface IntegrityReportProps {
   interviewId: string;
   proctoringEnabled?: boolean;
   videoUrl?: string | null;
+  onJumpToTimestamp?: (seconds: number) => void;
 }
 
-export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: IntegrityReportProps) {
-  const [session, setSession] = useState<any>(null);
-  const [events, setEvents] = useState<any[]>([]);
+const formatOffsetSeconds = (seconds: number): string => {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+};
+
+export function IntegrityReport({
+  interviewId,
+  proctoringEnabled,
+  videoUrl,
+  onJumpToTimestamp,
+}: IntegrityReportProps) {
+  const [session, setSession] = useState<ProctoringSessionSummary | null>(null);
+  const [events, setEvents] = useState<ProctoringEventItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { src: authorizedVideoSrc } = useAuthorizedVideoUrl(videoUrl);
@@ -238,34 +252,58 @@ export function IntegrityReport({ interviewId, proctoringEnabled, videoUrl }: In
             </div>
           ) : (
             <div className="rounded-lg border border-border/40 overflow-hidden divide-y divide-border/30 bg-background/50">
-              {events.map((evt, idx) => (
-                <div key={evt.id || idx} className="p-3 flex items-start justify-between gap-3 text-xs">
-                  <div className="flex items-start gap-2.5">
-                    <div className="mt-0.5 p-1 rounded bg-muted/40">
-                      {getEventIcon(evt.event_type)}
-                    </div>
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-foreground">
-                          {evt.event_type?.replace(/_/g, " ")}
-                        </span>
-                        {getSeverityBadge(evt.severity)}
-                        {evt.warning_number && (
-                          <span className="text-[10px] text-rose-500 font-mono font-medium">
-                            (Warning #{evt.warning_number})
+              {events.map((evt, idx) => {
+                const offsetSecs = evt.metadata?.video_offset_seconds;
+                const snapshot = evt.metadata?.evidence_snapshot;
+                return (
+                  <div key={evt.id || idx} className="p-3 flex items-start justify-between gap-3 text-xs">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="mt-0.5 p-1 rounded bg-muted/40 shrink-0">
+                        {getEventIcon(evt.event_type)}
+                      </div>
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-foreground">
+                            {evt.event_type?.replace(/_/g, " ")}
                           </span>
+                          {getSeverityBadge(evt.severity)}
+                          {evt.warning_number && (
+                            <span className="text-[10px] text-rose-500 font-mono font-medium">
+                              (Warning #{evt.warning_number})
+                            </span>
+                          )}
+                          {typeof offsetSecs === "number" && Number.isFinite(offsetSecs) && (
+                            <button
+                              type="button"
+                              onClick={() => onJumpToTimestamp?.(offsetSecs)}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 text-[10px] font-mono font-semibold transition-colors"
+                              title="Jump video playback to this incident"
+                            >
+                              <Play className="w-2.5 h-2.5 fill-current" />
+                              Jump {formatOffsetSeconds(offsetSecs)}
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          {evt.description}
+                        </p>
+                        {typeof snapshot === "string" && snapshot.startsWith("data:image/") && (
+                          <div className="pt-1">
+                            <img
+                              src={snapshot}
+                              alt={`Incident snapshot (${evt.event_type})`}
+                              className="h-16 w-28 object-cover rounded border border-border/60"
+                            />
+                          </div>
                         )}
                       </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        {evt.description}
-                      </p>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground shrink-0 font-mono">
+                      {evt.created_at ? new Date(evt.created_at).toLocaleTimeString() : "--:--"}
                     </div>
                   </div>
-                  <div className="text-[10px] text-muted-foreground shrink-0 font-mono">
-                    {evt.created_at ? new Date(evt.created_at).toLocaleTimeString() : "--:--"}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -20,6 +20,7 @@ interface VideoPlaybackCardProps {
   interviewId: string;
   isVerified?: boolean;
   durationSeconds?: number;
+  seekRequest?: { seconds: number; nonce: number } | null;
 }
 
 export function VideoPlaybackCard({
@@ -27,6 +28,7 @@ export function VideoPlaybackCard({
   interviewId,
   isVerified = true,
   durationSeconds,
+  seekRequest,
 }: VideoPlaybackCardProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -42,6 +44,15 @@ export function VideoPlaybackCard({
   useEffect(() => {
     if (fetchError) setHasError(true);
   }, [fetchError]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!seekRequest || !v) return;
+    const targetTime = Math.max(0, seekRequest.seconds);
+    v.currentTime = targetTime;
+    setCurrentTime(targetTime);
+    v.play?.().then(() => setIsPlaying(true)).catch(() => {});
+  }, [seekRequest]);
 
   const togglePlay = () => {
     if (!videoRef.current) return;

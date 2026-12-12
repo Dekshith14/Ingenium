@@ -375,6 +375,30 @@ class ProctoringEvent(Base):
     )
 
 
+class DemoRequest(Base):
+    """Persisted enterprise demo / onboarding requests from landing page."""
+    __tablename__ = "demo_requests"
+
+    id         = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    full_name  = Column(Text, nullable=False)
+    work_email = Column(String, nullable=False)
+    company    = Column(Text, nullable=False)
+    team_size  = Column(String, nullable=False, default="20-50")
+    notes      = Column(Text, nullable=True)
+    status     = Column(String, nullable=False, default="scheduled")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('scheduled','contacted','completed','archived')",
+            name="demo_requests_status_check"
+        ),
+        Index("idx_demo_requests_work_email", "work_email"),
+        Index("idx_demo_requests_created_at", "created_at"),
+    )
+
+
 # ─────────────────────────────────────────────
 # Pydantic Schemas (Request / Response)
 # ─────────────────────────────────────────────
@@ -391,8 +415,10 @@ class UserLogin(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    email:        EmailStr
-    new_password: str = Field(min_length=6)
+    email:            EmailStr
+    new_password:     str = Field(min_length=6)
+    current_password: Optional[str] = None
+    reset_token:      Optional[str] = None
 
 
 class TokenResponse(BaseModel):
@@ -502,6 +528,7 @@ class AnswerUpdate(BaseModel):
 
 class CodeExecuteRequest(BaseModel):
     interview_id: str
+    question_id:  Optional[str] = None
     code:         str
     language:     str = "javascript"
     test_cases:   Optional[List[Dict[str, Any]]] = None
@@ -750,6 +777,36 @@ class ATSCandidateStageWebhookRequest(BaseModel):
     callback_url:       Optional[str] = None  # outbound URL to post scores & dossier when completed
     custom_secret:      Optional[str] = None
     max_follow_ups:     Optional[int] = 1
+
+
+class DemoRequestCreate(BaseModel):
+    full_name:  str = Field(min_length=1, max_length=120)
+    work_email: EmailStr
+    company:    str = Field(min_length=1, max_length=120)
+    team_size:  Optional[str] = "20-50"
+    notes:      Optional[str] = None
+
+
+class DemoRequestStatusUpdate(BaseModel):
+    status: str
+
+
+class DemoRequestOut(BaseModel):
+    id:         Union[str, uuid.UUID]
+    full_name:  str
+    work_email: str
+    company:    str
+    team_size:  str
+    notes:      Optional[str] = None
+    status:     str
+    created_at: Optional[Union[str, datetime]] = None
+    updated_at: Optional[Union[str, datetime]] = None
+
+    model_config = {"from_attributes": True}
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
 
 
 class ATSOutboundPayload(BaseModel):

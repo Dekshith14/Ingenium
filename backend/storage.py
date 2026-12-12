@@ -40,6 +40,12 @@ class StorageProvider(ABC):
     ) -> Optional[str]:
         """Return a secure time-limited access URL if supported, else None."""
 
+    @abstractmethod
+    async def create_signed_upload_url(
+        self, key: str, expires_in: int = 300
+    ) -> Optional[dict]:
+        """Return a signed direct upload payload if supported, else None."""
+
 
 def _sanitize_key(key: str) -> str:
     cleaned = key.strip().lstrip("/").replace("\\", "/")
@@ -92,6 +98,11 @@ class LocalStorageProvider(StorageProvider):
     async def get_access_url(
         self, key: str, expires_in: int = 3600
     ) -> Optional[str]:
+        return None
+
+    async def create_signed_upload_url(
+        self, key: str, expires_in: int = 300
+    ) -> Optional[dict]:
         return None
 
 
@@ -208,6 +219,36 @@ class SupabaseStorageProvider(StorageProvider):
         if not signed_path.startswith("/"):
             signed_path = "/" + signed_path
         return f"{self.supabase_url}/storage/v1{signed_path}"
+
+    async def create_signed_upload_url(
+        self, key: str, expires_in: int = 300
+    ) -> Optional[dict]:
+        safe_key = _sanitize_key(key)
+        url = f"{self.supabase_url}/storage/v1/object/upload/sign/{self.bucket}/{safe_key}"
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            resp = await client.post(
+                url,
+                json={"expiresIn": expires_in},
+                headers=self._headers({"Content-Type": "application/json", "x-upsert": "true"}),
+            )
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"Supabase Storage upload sign failed ({resp.status_code}): {resp.text}"
+            )
+        data = resp.json()
+        raw_url = data.get("url") or data.get("signedURL") or data.get("signedUrl")
+        if not raw_url:
+            return None
+        full_url = (
+            raw_url
+            if raw_url.startswith("http")
+            else f"{self.supabase_url}/storage/v1{raw_url if raw_url.startswith('/') else '/' + raw_url}"
+        )
+        return {
+            "signed_url": full_url,
+            "token": data.get("token"),
+            "path": safe_key,
+        }
 
 
 def get_storage_provider(cfg: Settings = settings) -> StorageProvider:

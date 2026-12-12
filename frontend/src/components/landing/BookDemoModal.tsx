@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CheckCircle2, Calendar, Sparkles, Building2, Mail, User, Phone } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { submitDemoRequest } from "@/lib/api";
 
 interface BookDemoModalProps {
   open: boolean;
@@ -25,17 +26,31 @@ export function BookDemoModal({ open, onOpenChange }: BookDemoModalProps) {
     notes: "",
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      await submitDemoRequest({
+        full_name: formData.fullName.trim(),
+        work_email: formData.workEmail.trim(),
+        company: formData.company.trim(),
+        team_size: formData.teamSize,
+        notes: formData.notes.trim() || undefined,
+      });
       setSubmitted(true);
       toast({
         title: "Demo Request Confirmed",
         description: "An enterprise onboarding specialist will reach out within 2 business hours.",
       });
-    }, 600);
+    } catch (err: any) {
+      toast({
+        title: "Could not submit request",
+        description: err?.message || "Please check your details and try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleReset = () => {

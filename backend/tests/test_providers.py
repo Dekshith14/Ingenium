@@ -419,5 +419,140 @@ class TestProctoringVideoAuthorization(unittest.TestCase):
             self.assertEqual(resp.status_code, 404)
 
 
+class TestSecurityAndBugfixRegressions(unittest.TestCase):
+    INTERVIEW_ID = "33333333-3333-3333-3333-333333333333"
+    QUESTION_ID = "44444444-4444-4444-4444-444444444444"
+
+    def tearDown(self):
+        main.app.dependency_overrides.clear()
+
+    def test_reset_password_rejects_unverified_request(self):
+        fake_user = SimpleNamespace(
+            id="55555555-5555-5555-5555-555555555555",
+            email="user@example.com",
+            password_hash="hashed",
+        )
+        fake_result = MagicMock()
+        fake_result.scalar_one_or_none.return_value = fake_user
+        fake_db = AsyncMock()
+        fake_db.execute = AsyncMock(return_value=fake_result)
+
+        async def override_get_db():
+            yield fake_db
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        client = TestClient(main.app)
+        resp = client.post(
+            "/auth/v1/reset-password",
+            json={"email": "user@example.com", "new_password": "new-password-123"},
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_ats_webhook_requires_configured_and_matching_secret(self):
+        fake_db = AsyncMock()
+
+        async def override_get_db():
+            yield fake_db
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        client = TestClient(main.app)
+        payload = {
+            "provider": "greenhouse",
+            "candidate_id": "cand-1",
+            "candidate_name": "Grace Hopper",
+            "candidate_email": "grace@example.com",
+            "job_title": "Staff Engineer",
+            "stage": "Technical Screen",
+        }
+
+        with patch.object(main.settings, "ATS_WEBHOOK_KEY", None):
+            resp_unconfigured = client.post("/api/v1/webhooks/candidate-stage-changed", json=payload)
+            self.assertEqual(resp_unconfigured.status_code, 503)
+
+        with patch.object(main.settings, "ATS_WEBHOOK_KEY", "super-secret-key"):
+            resp_bad = client.post(
+                "/api/v1/webhooks/candidate-stage-changed",
+                json=payload,
+                headers={"X-Webhook-Secret": "wrong-key"},
+            )
+            self.assertEqual(resp_bad.status_code, 401)
+
+    def test_candidate_coding_questions_redacts_hidden_test_cases(self):
+        fake_interview = SimpleNamespace(id=self.INTERVIEW_ID, invite_token="cand-token")
+        fake_question = SimpleNamespace(
+            id=self.QUESTION_ID,
+            title="Two Sum",
+            difficulty="easy",
+            description="Find pair",
+            constraints="",
+            starter_code={"python": "def solve(): pass"},
+            time_limit_seconds=5,
+            memory_limit_mb=128,
+            selected=True,
+        )
+        visible_tc = SimpleNamespace(id="tc-1", input="1 2", expected_output="3", is_hidden=False)
+        hidden_tc = SimpleNamespace(id="tc-2", input="9 9", expected_output="18", is_hidden=True)
+
+        iv_res = MagicMock()
+        iv_res.scalar_one_or_none.return_value = fake_interview
+        q_res = MagicMock()
+        q_res.scalars.return_value.all.return_value = [fake_question]
+        tc_res = MagicMock()
+        tc_res.scalars.return_value.all.return_value = [visible_tc, hidden_tc]
+
+        fake_db = AsyncMock()
+        fake_db.execute = AsyncMock(side_effect=[iv_res, q_res, tc_res])
+
+        async def override_get_db():
+            yield fake_db
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        client = TestClient(main.app)
+        resp = client.get(
+            f"/rest/v1/coding_questions/by-interview/{self.INTERVIEW_ID}?all=true",
+            headers={"x-invite-token": "cand-token"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        tcs = resp.json()[0]["test_cases"]
+        self.assertEqual(tcs[0]["input"], "1 2")
+        self.assertEqual(tcs[0]["expected_output"], "3")
+        self.assertEqual(tcs[1]["input"], "")
+        self.assertEqual(tcs[1]["expected_output"], "")
+        self.assertTrue(tcs[1]["is_hidden"])
+
+    def test_demo_request_endpoint_returns_scheduled(self):
+        added = []
+        fake_db = AsyncMock()
+        fake_db.add = MagicMock(side_effect=lambda obj: added.append(obj))
+        fake_db.commit = AsyncMock()
+
+        async def _refresh(obj):
+            obj.created_at = None
+
+        fake_db.refresh = AsyncMock(side_effect=_refresh)
+
+        async def override_get_db():
+            yield fake_db
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        client = TestClient(main.app)
+        resp = client.post(
+            "/api/v1/demo-requests",
+            json={
+                "full_name": "Alan Turing",
+                "work_email": "alan@bletchley.org",
+                "company": "Bletchley",
+                "team_size": "50-200",
+                "notes": "Looking for enterprise deployment",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["status"], "scheduled")
+        self.assertEqual(data["work_email"], "alan@bletchley.org")
+        self.assertEqual(len(added), 1)
+        fake_db.commit.assert_awaited_once()
+
+
 if __name__ == "__main__":
     unittest.main()

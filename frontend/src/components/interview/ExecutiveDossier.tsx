@@ -213,7 +213,8 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
                   <div className="flex justify-between items-center font-semibold">
                     <span className="truncate max-w-[150px]">{c.question_title || `Challenge #${i + 1}`}</span>
                     <span className="text-emerald-700 font-mono font-bold">
-                      {c.passed_cases || c.passed_tests || 0}/{c.total_cases || c.total_tests || 0} Tests
+                      {c.passed_test_cases ?? c.passed_cases ?? c.passed_tests ?? 0}/
+                      {c.total_test_cases ?? c.total_cases ?? c.total_tests ?? 0} Tests
                     </span>
                   </div>
                   <div className="text-[8.5px] text-slate-500 mt-0.5 flex gap-2">
@@ -242,7 +243,13 @@ export const ExecutiveDossier: React.FC<ExecutiveDossierProps> = ({
             </div>
             <div className="flex justify-between">
               <span className="text-slate-600">Vision Presence Track:</span>
-              <span className="text-emerald-700 font-bold">Verified Single Subject</span>
+              <span className={`font-bold ${(integrityData?.warning_count ?? 0) > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                {integrityData?.status === "terminated_violation"
+                  ? "Terminated (Violation)"
+                  : (integrityData?.warning_count ?? 0) > 0
+                  ? `${integrityData.warning_count} Alert(s) Logged`
+                  : "Verified Single Subject"}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-600">Focus &amp; Fullscreen Lock:</span>
