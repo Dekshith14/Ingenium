@@ -341,6 +341,34 @@ const auth = {
     return { data, error };
   },
 
+  async acceptInvite({
+    invite_token,
+    full_name,
+    password,
+  }: {
+    invite_token: string;
+    full_name: string;
+    password: string;
+  }) {
+    const { data, error } = await apiFetch<any>("/auth/v1/accept-invite", {
+      method: "POST",
+      body: JSON.stringify({ invite_token, full_name, password }),
+    });
+    if (error) return { data: null, error };
+    saveSession(data.access_token, {
+      id: data.user_id,
+      email: data.email,
+      full_name: data.full_name,
+      user_metadata: { full_name: data.full_name },
+    });
+    const session = {
+      access_token: data.access_token,
+      user: { id: data.user_id, email: data.email, user_metadata: { full_name: data.full_name } },
+    };
+    _notifyListeners("SIGNED_IN", session);
+    return { data: { session, user: session.user }, error: null };
+  },
+
   async signOut() {
     clearSession();
     _notifyListeners("SIGNED_OUT", null);

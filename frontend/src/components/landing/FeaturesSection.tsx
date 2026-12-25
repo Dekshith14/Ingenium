@@ -6,9 +6,6 @@ import {
   Code2,
   Video,
   BarChart3,
-  Bot,
-  Sparkles,
-  Zap,
   Mic,
   Eye,
   CheckCircle2,
@@ -25,7 +22,6 @@ import {
   Scale,
   Award,
   ShieldAlert,
-  HelpCircle,
   ChevronRight,
   Github,
   Cpu,
@@ -316,94 +312,90 @@ export function FeaturesSection() {
       : CORE_CAPABILITIES.filter((c) => c.category === activeCategory);
 
   return (
-    <section id="features" className="relative pt-8 sm:pt-14 pb-20 sm:pb-32 overflow-hidden bg-background">
-      {/* Background Ambience */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[350px] sm:w-[650px] md:w-[900px] h-[300px] sm:h-[500px] rounded-full bg-primary/5 blur-[120px] pointer-events-none" />
-
+    <section id="features" className="relative pt-10 sm:pt-16 pb-20 sm:pb-28 bg-background">
       <div className="container relative z-10 mx-auto px-4 max-w-6xl">
-        {/* ─── Hero Headline & Positioning ─── */}
-        <header className="text-center max-w-4xl mx-auto mb-12 sm:mb-20">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-primary/20 text-foreground dark:text-primary border border-primary/50 mb-5 shadow-sm"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-foreground dark:text-primary" />
-            <span>Ingenium — Beyond Interviews. Discover Potential.</span>
-          </motion.div>
-
-          {/* Primary SEO H1 / Section Header */}
-          <motion.h1
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.05 }}
-            className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-foreground mb-5 px-2 leading-[1.12]"
-          >
-            Transform the Way You Hire.
-          </motion.h1>
-
-          <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.1 }}
-            className="text-sm sm:text-base md:text-xl text-muted-foreground leading-relaxed max-w-3xl mx-auto px-2 mb-8"
-          >
-            From intelligent candidate screening to AI-powered technical and behavioural interviews, Ingenium helps you discover, evaluate and hire exceptional talent.
-          </motion.p>
-
-          {/* Key CTA Buttons */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.15 }}
-            className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 px-2"
-          >
-            <Link to="/interview" className="w-full sm:w-auto">
-              <Button
-                variant="hero"
-                size="lg"
-                className="w-full sm:w-auto h-11 px-7 text-xs sm:text-sm font-bold shadow-lg shadow-primary/20 gap-2 cursor-pointer"
-              >
-                Get Started <ArrowRight className="w-4 h-4" />
-              </Button>
-            </Link>
-
-            <a href="#core-capabilities" className="w-full sm:w-auto">
-              <Button
-                variant="heroOutline"
-                size="lg"
-                className="w-full sm:w-auto h-11 px-7 text-xs sm:text-sm font-semibold gap-2"
-              >
-                <Zap className="w-4 h-4 text-foreground dark:text-primary" /> Explore the Platform
-              </Button>
-            </a>
-
-            <Button
-              variant="ghost"
-              size="lg"
-              onClick={() => setDemoModalOpen(true)}
-              className="w-full sm:w-auto h-11 px-5 text-xs sm:text-sm text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer"
+        {/* ─── Asymmetric Hero: Editorial Value Prop + Live Product Frame ─── */}
+        <header className="mb-16 sm:mb-24">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35 }}
+              className="lg:col-span-6 space-y-5 text-left"
             >
-              <Calendar className="w-3.5 h-3.5" /> Book a Demo
-            </Button>
-          </motion.div>
+              <p className="text-xs font-mono text-muted-foreground">
+                Ingenium · Technical interview platform
+              </p>
 
-          {/* Social Proof & Outcomes Ticker */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mt-12 pt-8 border-t border-border/40 text-left">
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-[-0.025em] text-foreground leading-[1.12]">
+                Technical screening built on live code, voice, and integrity checks
+              </h1>
+
+              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed max-w-xl">
+                Run adaptive technical interviews, execute five-language coding challenges, and compare shortlisted engineers with verified proctoring replays.
+              </p>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+                <Link to="/interview" className="w-full sm:w-auto">
+                  <Button
+                    variant="hero"
+                    size="lg"
+                    className="w-full sm:w-auto h-11 px-6 text-sm font-medium gap-2 cursor-pointer"
+                  >
+                    Start screening <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
+                  </Button>
+                </Link>
+
+                <Button
+                  variant="heroOutline"
+                  size="lg"
+                  onClick={() => setDemoModalOpen(true)}
+                  className="w-full sm:w-auto h-11 px-6 text-sm font-medium gap-2 cursor-pointer"
+                >
+                  <Calendar className="w-4 h-4" strokeWidth={1.5} /> Book a demo
+                </Button>
+              </div>
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.08 }}
+              className="lg:col-span-6"
+            >
+              <div className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-3 mb-4">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="text-xs text-muted-foreground font-mono truncate">
+                      live.interview.session
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground font-mono tabular-nums whitespace-nowrap">
+                    Strict 1 follow-up · Proctoring active
+                  </span>
+                </div>
+                <div className="rounded-xl bg-[#1e1d22] border border-white/10 p-4">
+                  <AdaptiveInterviewMockup />
+                </div>
+              </div>
+            </motion.div>
+          </div>
+
+          {/* Quiet Baseline Metrics Strip */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mt-12 pt-8 border-t border-border/50 text-left">
             {[
-              { stat: "85%+", label: "Reduction in Initial Screening Time", sub: "Senior engineers stay focused on shipping" },
-              { stat: "100%", label: "Verified Candidate Integrity", sub: "Continuous face & tab-switch proctoring" },
-              { stat: "5 Runtimes", label: "Multi-Language Code Sandbox", sub: "Python, JS, TS, Java, and C++" },
-              { stat: "< 24h", label: "Recruiter Decision Turnaround", sub: "Instant AI scorecards & PDF dossiers" },
+              { stat: "6 categories", label: "Weighted scoring rubric", sub: "Grounded in verbatim transcripts" },
+              { stat: "5 runtimes", label: "Sandboxed code execution", sub: "Python, JS, TS, Java, and C++" },
+              { stat: "2.5s guard", label: "MediaPipe vision proctoring", sub: "Face presence and tab audit trail" },
+              { stat: "< 60s setup", label: "Role calibration from JD", sub: "Generates questions and test cases" },
             ].map((metric, mi) => (
-              <div key={mi} className="p-3.5 rounded-xl border border-border/60 border-t-2 border-t-primary bg-card/80 backdrop-blur-sm">
-                <div className="text-xl sm:text-2xl font-extrabold font-mono text-foreground dark:text-primary">{metric.stat}</div>
-                <div className="text-xs font-bold text-foreground mt-0.5 leading-snug">{metric.label}</div>
-                <div className="text-[10px] text-muted-foreground mt-1 leading-tight">{metric.sub}</div>
+              <div key={mi} className="space-y-1">
+                <div className="text-lg sm:text-xl font-semibold font-mono tabular-nums text-foreground dark:text-primary">
+                  {metric.stat}
+                </div>
+                <div className="text-xs font-medium text-foreground">{metric.label}</div>
+                <div className="text-xs text-muted-foreground">{metric.sub}</div>
               </div>
             ))}
           </div>
@@ -411,16 +403,16 @@ export function FeaturesSection() {
 
         {/* ─── Category Filter Navigation ─── */}
         <div id="core-capabilities" className="mb-10 sm:mb-14 scroll-mt-24">
-          <div className="text-center mb-6">
-            <h2 className="text-xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-              End-to-End Technical Hiring Intelligence
+          <div className="text-left max-w-2xl mb-6">
+            <h2 className="text-xl sm:text-3xl font-semibold tracking-tight text-foreground">
+              End-to-end technical hiring intelligence
             </h2>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-xl mx-auto">
-              Everything your recruitment team needs to screen, test, monitor, and decide with evidence.
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1.5">
+              Everything your engineering hiring team needs to screen, test, monitor, and compare candidates with evidence.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none sm:justify-center sm:flex-wrap -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none sm:flex-wrap -mx-4 px-4 sm:mx-0 sm:px-0">
             {[
               { id: "all", label: "All Capabilities (8)" },
               { id: "interviews", label: "Adaptive AI Interviews" },
@@ -611,72 +603,69 @@ export function FeaturesSection() {
         </div>
 
         {/* ─── Business Outcomes & Hiring Impact ─── */}
-        <section className="mb-20 sm:mb-28 border-t border-border/40 pt-14 sm:pt-20">
-          <div className="text-center max-w-2xl mx-auto mb-12">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
-              Built for Engineering Teams & Modern Talent Leaders
+        <section className="mb-20 sm:mb-24 border-t border-border/50 pt-14 sm:pt-20">
+          <div className="max-w-2xl mb-10">
+            <h2 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight">
+              Built for engineering teams and talent leaders
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground mt-2">
-              Transform your engineering hiring from an ad-hoc calendar drain into a predictable, data-driven engine.
+              Replace ad-hoc first-round phone screens with calibrated technical evaluation and auditable dossiers.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl border border-border/50 bg-card/60 backdrop-blur-sm space-y-3">
-              <div className="h-10 w-10 rounded-xl bg-primary/20 dark:bg-primary/15 text-foreground dark:text-primary flex items-center justify-center">
-                <Clock className="w-5 h-5" />
+            <div className="p-6 rounded-xl border border-border/60 bg-card space-y-3">
+              <div className="h-9 w-9 rounded-lg border border-border/60 bg-secondary text-muted-foreground flex items-center justify-center">
+                <Clock className="w-4 h-4" strokeWidth={1.5} />
               </div>
-              <h3 className="text-base font-bold text-foreground">Save 85% on Engineering Hours</h3>
+              <h3 className="text-base font-semibold text-foreground">Protect senior engineering time</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Stop forcing senior developers and tech leads to conduct repetitive initial screening calls. Let our adaptive agent test architectural fundamentals and sandbox code first.
+                Automate repetitive initial screening calls so staff engineers only join interviews with candidates who already passed conceptual and sandbox benchmarks.
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl border border-border/50 bg-card/60 backdrop-blur-sm space-y-3">
-              <div className="h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <ShieldAlert className="w-5 h-5" />
+            <div className="p-6 rounded-xl border border-border/60 bg-card space-y-3">
+              <div className="h-9 w-9 rounded-lg border border-border/60 bg-secondary text-muted-foreground flex items-center justify-center">
+                <ShieldAlert className="w-4 h-4" strokeWidth={1.5} />
               </div>
-              <h3 className="text-base font-bold text-foreground">100% Anti-Cheat Defense</h3>
+              <h3 className="text-base font-semibold text-foreground">Server-verified integrity trails</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Weed out remote interview proxies, teleprompters, and ChatGPT paste jobs with real-time MediaPipe face tracking, tab interception, and server-verified strike counters.
+                Detect face absence, auxiliary individuals, and tab switching locally with MediaPipe, paired with timestamped video jump-links and snapshots.
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl border border-border/50 bg-card/60 backdrop-blur-sm space-y-3">
-              <div className="h-10 w-10 rounded-xl bg-primary/20 dark:bg-primary/15 text-foreground dark:text-primary flex items-center justify-center">
-                <Scale className="w-5 h-5" />
+            <div className="p-6 rounded-xl border border-border/60 bg-card space-y-3">
+              <div className="h-9 w-9 rounded-lg border border-border/60 bg-secondary text-muted-foreground flex items-center justify-center">
+                <Scale className="w-4 h-4" strokeWidth={1.5} />
               </div>
-              <h3 className="text-base font-bold text-foreground">Evidence-Based Decisions</h3>
+              <h3 className="text-base font-semibold text-foreground">Calibrated hiring comparisons</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Replace subjective gut feelings with calibrated, weighted rubrics tied directly to timestamped video replays and verbatim answer citations that hiring managers trust.
+                Compare candidates side-by-side across rubric scores, hidden test-case pass rates, and proctoring strikes using printable dossiers and CSV exports.
               </p>
             </div>
           </div>
         </section>
 
-        {/* ─── SEO FAQ Section ─── */}
-        <section className="mb-20 sm:mb-28 border-t border-border/40 pt-14 sm:pt-20">
-          <div className="text-center max-w-2xl mx-auto mb-10">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-secondary/80 text-foreground mb-3">
-              <HelpCircle className="w-3.5 h-3.5 text-primary" /> Frequently Asked Questions
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
-              Everything You Need to Know About Technical Hiring Intelligence
+        {/* ─── FAQ Section ─── */}
+        <section className="mb-20 sm:mb-24 border-t border-border/50 pt-14 sm:pt-20">
+          <div className="max-w-2xl mb-8">
+            <h2 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight">
+              Frequently asked questions
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground mt-2">
-              Common questions answered for hiring managers, recruiters, and engineering leaders.
+              Details on proctoring, coding sandboxes, rubrics, and recruiter workflows.
             </p>
           </div>
 
-          <div className="max-w-3xl mx-auto">
+          <div className="max-w-3xl">
             <Accordion type="single" collapsible className="w-full space-y-3">
               {FAQ_ITEMS.map((item, idx) => (
                 <AccordionItem
                   key={idx}
                   value={`faq-${idx}`}
-                  className="border border-border/50 rounded-xl px-4 sm:px-5 bg-card/50 backdrop-blur-sm data-[state=open]:border-primary/40 transition-colors"
+                  className="border border-border/60 rounded-xl px-4 sm:px-5 bg-card data-[state=open]:border-foreground/30 dark:data-[state=open]:border-primary/40 transition-colors"
                 >
-                  <AccordionTrigger className="text-left text-xs sm:text-sm font-bold text-foreground py-4 hover:no-underline hover:text-primary">
+                  <AccordionTrigger className="text-left text-xs sm:text-sm font-medium text-foreground py-4 hover:no-underline">
                     {item.question}
                   </AccordionTrigger>
                   <AccordionContent className="text-xs sm:text-sm text-muted-foreground leading-relaxed pt-1 pb-4">
@@ -689,44 +678,37 @@ export function FeaturesSection() {
         </section>
 
         {/* ─── Final Conversion Section ─── */}
-        <section className="rounded-3xl border border-primary/40 bg-card/80 p-8 sm:p-14 text-center relative overflow-hidden shadow-lg">
-          <div className="max-w-2xl mx-auto space-y-5 relative z-10">
-            <Badge variant="outline" className="text-xs px-3 py-1 border-primary/50 text-foreground dark:text-primary bg-primary/20 font-semibold">
-              Ready to Transform Your Engineering Hiring?
-            </Badge>
+        <section className="rounded-2xl border border-border/70 bg-card p-8 sm:p-12">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="max-w-xl space-y-2">
+              <h2 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight">
+                Launch your first technical assessment in minutes
+              </h2>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                Paste a job description, configure coding challenges and proctoring rules, and send a candidate link directly from your workspace.
+              </p>
+            </div>
 
-            <h2 className="text-2xl sm:text-4xl md:text-5xl font-extrabold text-foreground tracking-tight leading-tight">
-              Start Screening Better Engineers in Minutes.
-            </h2>
-
-            <p className="text-xs sm:text-base text-muted-foreground leading-relaxed">
-              Join forward-thinking engineering organizations using Ingenium to automate technical rounds, verify candidate integrity, and make fast, calibrated hires.
-            </p>
-
-            <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
               <Button
                 variant="hero"
                 size="lg"
                 onClick={() => setDemoModalOpen(true)}
-                className="w-full sm:w-auto h-11 px-8 text-xs sm:text-sm font-bold shadow-sm gap-2 cursor-pointer"
+                className="h-11 px-6 text-sm font-medium gap-2 cursor-pointer"
               >
-                <Calendar className="w-4 h-4" /> Book a Demo
+                <Calendar className="w-4 h-4" strokeWidth={1.5} /> Book a demo
               </Button>
 
-              <Link to="/interview" className="w-full sm:w-auto">
+              <Link to="/interview">
                 <Button
                   variant="heroOutline"
                   size="lg"
-                  className="w-full sm:w-auto h-11 px-8 text-xs sm:text-sm font-semibold gap-2"
+                  className="w-full sm:w-auto h-11 px-6 text-sm font-medium gap-2"
                 >
-                  Start Screening Now <ArrowRight className="w-4 h-4" />
+                  Start screening <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
                 </Button>
               </Link>
             </div>
-
-            <p className="text-[11px] text-muted-foreground pt-1">
-              ✓ 100% Free Trial Available • ✓ No Credit Card Required • ✓ Setup in 60 Seconds
-            </p>
           </div>
         </section>
       </div>

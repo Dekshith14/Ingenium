@@ -1,52 +1,46 @@
-import { motion } from "framer-motion";
-import { Settings, UserCheck, Bot, Code2, BarChart3, FileText } from "lucide-react";
+import { Settings, UserCheck, MessageSquare, Code2, BarChart3, FileText } from "lucide-react";
 
 const steps = [
-  { icon: Settings, title: "Configure", desc: "Recruiter sets up role, rounds & criteria" },
-  { icon: UserCheck, title: "Join", desc: "Candidate enters interview session" },
-  { icon: Bot, title: "AI Interviews", desc: "Avatar conducts adaptive conversation" },
-  { icon: Code2, title: "Evaluate", desc: "Code, behavioral & emotion assessment" },
-  { icon: BarChart3, title: "Score", desc: "AI generates weighted scoring report" },
-  { icon: FileText, title: "Report", desc: "Hiring recommendation delivered" },
+  { icon: Settings, title: "Configure", desc: "Set role criteria, rounds, and cutoffs" },
+  { icon: UserCheck, title: "Invite", desc: "Candidate joins via secure token link" },
+  { icon: MessageSquare, title: "Interview", desc: "Adaptive voice & follow-up session" },
+  { icon: Code2, title: "Sandbox", desc: "Five-language coding & hidden tests" },
+  { icon: BarChart3, title: "Score", desc: "Six-dimension weighted evaluation" },
+  { icon: FileText, title: "Compare", desc: "Executive dossier & cohort matrix" },
 ];
 
 export function FlowSection() {
   return (
-    <section className="py-24 border-t border-border/30">
-      <div className="container mx-auto px-4">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="text-center mb-16"
-        >
-          <h2 className="text-3xl md:text-4xl font-bold tracking-tight mb-3 text-foreground">
-            End-to-End Interview Execution
+    <section className="py-20 border-t border-border/50">
+      <div className="container mx-auto px-4 max-w-6xl">
+        <div className="max-w-2xl mb-12">
+          <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight mb-2 text-foreground">
+            End-to-end interview execution
           </h2>
-          <p className="text-sm text-muted-foreground max-w-lg mx-auto">
-            From job description calibration to audited hiring decisions — fully structured.
+          <p className="text-xs sm:text-sm text-muted-foreground">
+            From job description calibration to audited hiring decisions, structured in six stages.
           </p>
-        </motion.div>
+        </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           {steps.map((step, i) => (
-            <motion.div
+            <div
               key={step.title}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: i * 0.08 }}
-              className="relative text-center"
+              className="rounded-xl border border-border/60 bg-card p-4 flex flex-col justify-between gap-4"
             >
-              <div className="flex flex-col items-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 border border-primary/20 text-primary mb-3">
-                  <step.icon className="h-6 w-6" />
+              <div className="flex items-center justify-between">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary border border-border/60 text-muted-foreground">
+                  <step.icon className="h-4 w-4" strokeWidth={1.5} />
                 </div>
-                <div className="text-xs font-bold text-primary mb-1">0{i + 1}</div>
-                <h4 className="text-sm font-semibold mb-1">{step.title}</h4>
-                <p className="text-xs text-muted-foreground">{step.desc}</p>
+                <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                  0{i + 1}
+                </span>
               </div>
-            </motion.div>
+              <div>
+                <h3 className="text-sm font-semibold text-foreground mb-1">{step.title}</h3>
+                <p className="text-xs text-muted-foreground leading-relaxed">{step.desc}</p>
+              </div>
+            </div>
           ))}
         </div>
       </div>

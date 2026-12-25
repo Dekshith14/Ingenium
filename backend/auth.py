@@ -55,6 +55,28 @@ def create_password_reset_token(user_id: str, email: str, expires_minutes: int =
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
 
+def create_team_invite_token(
+    email: str,
+    full_name: Optional[str],
+    role: str,
+    invited_by: str,
+    expires_hours: int = 72,
+) -> str:
+    """Create a signed JWT invitation token scoped to onboarding a team member."""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": email.strip().lower(),
+        "email": email.strip().lower(),
+        "full_name": (full_name or "").strip() or None,
+        "role": role,
+        "invited_by": invited_by,
+        "purpose": "team_invite",
+        "exp": now + timedelta(hours=expires_hours),
+        "iat": now,
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+
+
 def decode_token(token: str) -> dict:
     try:
         return jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
@@ -74,8 +96,8 @@ async def get_current_user(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     payload = decode_token(credentials.credentials)
-    if payload.get("purpose") == "password_reset":
-        raise HTTPException(status_code=401, detail="Reset token cannot be used for session auth")
+    if payload.get("purpose") in ("password_reset", "team_invite"):
+        raise HTTPException(status_code=401, detail="Scoped action token cannot be used for session auth")
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid token payload")

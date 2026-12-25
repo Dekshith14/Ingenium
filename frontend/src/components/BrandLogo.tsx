@@ -126,7 +126,7 @@ export function BrandLogo({
         className={cn(
           "block w-auto object-contain shrink-0 transition-opacity duration-150",
           resolvedVariant === "full"
-            ? cn("aspect-[650/160] rounded-md", !customDimensions && sizeConfig.full)
+            ? cn("aspect-[560/120]", !customDimensions && sizeConfig.full)
             : cn("aspect-square rounded-lg", !customDimensions && sizeConfig.symbol),
           imgClassName
         )}
@@ -134,7 +134,7 @@ export function BrandLogo({
       {resolvedSubtitle && (
         <span
           className={cn(
-            "font-mono tracking-wider uppercase mt-1 leading-none text-muted-foreground/85",
+            "tracking-normal mt-1.5 leading-snug text-muted-foreground font-normal",
             sizeConfig.subtitle
           )}
         >

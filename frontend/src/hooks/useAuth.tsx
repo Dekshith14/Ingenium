@@ -26,6 +26,7 @@ interface AuthContextType {
   loading: boolean;
   signUp: (email: string, password: string, fullName: string) => Promise<{ error: any }>;
   signIn: (email: string, password: string) => Promise<{ error: any }>;
+  acceptInvite: (inviteToken: string, fullName: string, password: string) => Promise<{ error: any }>;
   resetPassword: (
     email: string,
     newPassword: string,
@@ -76,6 +77,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error };
   };
 
+  const acceptInvite = async (inviteToken: string, fullName: string, password: string) => {
+    const { error } = await supabase.auth.acceptInvite({
+      invite_token: inviteToken,
+      full_name: fullName,
+      password,
+    });
+    return { error };
+  };
+
   const resetPassword = async (
     email: string,
     newPassword: string,
@@ -98,7 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, resetPassword, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, acceptInvite, resetPassword, signOut }}>
       {children}
     </AuthContext.Provider>
   );
@@ -113,6 +123,7 @@ export function useAuth() {
       loading: true,
       signUp: async () => ({ error: new Error("Not in AuthProvider") }),
       signIn: async () => ({ error: new Error("Not in AuthProvider") }),
+      acceptInvite: async () => ({ error: new Error("Not in AuthProvider") }),
       resetPassword: async () => ({ error: new Error("Not in AuthProvider") }),
       signOut: async () => { },
     } as AuthContextType;

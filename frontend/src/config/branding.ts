@@ -21,7 +21,7 @@ export const BRANDING = {
     },
   },
   dimensions: {
-    full: { width: 650, height: 160 },
+    full: { width: 560, height: 120 },
     symbol: { width: 160, height: 160 },
   },
   favicon: {

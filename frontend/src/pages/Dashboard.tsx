@@ -20,12 +20,14 @@ import {
   Briefcase,
   GitCompare,
   Mail,
+  UserPlus,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { getInterviews, deleteInterview, sendCandidateInviteEmail } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { EditInterviewModal } from "@/components/interview/EditInterviewModal";
+import { TeamAccessModal } from "@/components/portal/TeamAccessModal";
 
 type StatusFilter = "all" | "completed" | "in_progress" | "pending" | "auto_submitted";
 
@@ -128,6 +130,7 @@ export default function Dashboard() {
   const [editingInterviewId, setEditingInterviewId] = useState<string | null>(null);
   const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
   const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) navigate("/auth");
@@ -349,7 +352,15 @@ export default function Dashboard() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Button
+              variant="outline"
+              size="default"
+              onClick={() => setTeamModalOpen(true)}
+              className="h-10 px-4 text-sm font-medium gap-2 rounded-lg border-border/70"
+            >
+              <UserPlus className="h-4 w-4 text-primary" /> Invite / Add Team
+            </Button>
             {scoredInterviews.length >= 2 && (
               <Button
                 variant="outline"
@@ -951,6 +962,9 @@ export default function Dashboard() {
         interviewId={editingInterviewId}
         onSuccess={() => loadInterviews()}
       />
+
+      {/* Portal Team Access & Invites Modal */}
+      <TeamAccessModal open={teamModalOpen} onOpenChange={setTeamModalOpen} />
     </div>
   );
 }

@@ -288,6 +288,114 @@ class TestPlatformUpgrades(unittest.TestCase):
             self.assertTrue(supa_resp.json()["direct_upload"])
             self.assertIn("upload-tok", supa_resp.json()["token"])
 
+    def test_public_signup_blocked_when_users_already_exist(self):
+        existing_res = MagicMock()
+        existing_res.scalar_one_or_none.return_value = self.USER_ID
+        fake_db = AsyncMock()
+        fake_db.execute = AsyncMock(return_value=existing_res)
+
+        async def override_get_db():
+            yield fake_db
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        client = TestClient(main.app)
+        resp = client.post(
+            "/auth/v1/signup",
+            json={"email": "outsider@example.com", "password": "password123", "full_name": "Outsider"},
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    def test_team_invite_and_accept_invite_onboarding(self):
+        not_found = MagicMock()
+        not_found.scalar_one_or_none.return_value = None
+        not_found2 = MagicMock()
+        not_found2.scalar_one_or_none.return_value = None
+
+        added = []
+        fake_db = AsyncMock()
+        fake_db.execute = AsyncMock(side_effect=[not_found, not_found2])
+        fake_db.add = MagicMock(side_effect=lambda obj: added.append(obj))
+
+        async def _flush():
+            for obj in added:
+                if getattr(obj, "id", None) is None:
+                    obj.id = uuid.uuid4()
+
+        fake_db.flush = AsyncMock(side_effect=_flush)
+        fake_db.commit = AsyncMock()
+        fake_db.refresh = AsyncMock()
+
+        async def override_get_db():
+            yield fake_db
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        main.app.dependency_overrides[auth.get_current_user] = lambda: SimpleNamespace(
+            id=self.USER_ID, email="admin@example.com", full_name="Admin"
+        )
+
+        client = TestClient(main.app)
+        inv_resp = client.post(
+            "/api/v1/team/invite",
+            json={"email": "newrecruiter@example.com", "full_name": "New Recruiter", "role": "recruiter", "send_email": False},
+        )
+        self.assertEqual(inv_resp.status_code, 200)
+        invite_link = inv_resp.json()["invite_link"]
+        self.assertIn("mode=accept-invite", invite_link)
+        token = invite_link.split("token=")[1].split("&")[0]
+
+        accept_resp = client.post(
+            "/auth/v1/accept-invite",
+            json={"invite_token": token, "full_name": "New Recruiter", "password": "secure-password-1"},
+        )
+        self.assertEqual(accept_resp.status_code, 200)
+        self.assertEqual(accept_resp.json()["email"], "newrecruiter@example.com")
+        self.assertTrue(bool(accept_resp.json()["access_token"]))
+
+    def test_direct_team_member_add_and_self_delete_guard(self):
+        not_found = MagicMock()
+        not_found.scalar_one_or_none.return_value = None
+        added = []
+        fake_db = AsyncMock()
+        fake_db.execute = AsyncMock(return_value=not_found)
+        fake_db.add = MagicMock(side_effect=lambda obj: added.append(obj))
+
+        async def _flush():
+            for obj in added:
+                if getattr(obj, "id", None) is None:
+                    obj.id = self.IV_2
+
+        fake_db.flush = AsyncMock(side_effect=_flush)
+        fake_db.commit = AsyncMock()
+
+        async def _refresh(obj):
+            obj.created_at = datetime.now(timezone.utc)
+
+        fake_db.refresh = AsyncMock(side_effect=_refresh)
+
+        async def override_get_db():
+            yield fake_db
+
+        main.app.dependency_overrides[main.get_db] = override_get_db
+        main.app.dependency_overrides[auth.get_current_user] = lambda: SimpleNamespace(
+            id=self.USER_ID, email="admin@example.com", full_name="Admin"
+        )
+
+        client = TestClient(main.app)
+        add_resp = client.post(
+            "/api/v1/team/members",
+            json={
+                "email": "direct@example.com",
+                "full_name": "Direct Member",
+                "password": "temp-password-99",
+                "role": "hiring_manager",
+            },
+        )
+        self.assertEqual(add_resp.status_code, 200)
+        self.assertEqual(add_resp.json()["member"]["role"], "hiring_manager")
+
+        del_self = client.delete(f"/api/v1/team/members/{self.USER_ID}")
+        self.assertEqual(del_self.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

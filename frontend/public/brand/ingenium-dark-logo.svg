@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="650" height="160" viewBox="0 0 650 160"><rect width="100%" height="100%" fill="#222126"/><g transform="translate(30 30)"><g fill="#e3f49a"><rect x="22" y="33" width="32" height="55" rx="16"/><rect x="46" y="12" width="32" height="55" rx="16"/><circle cx="38" cy="20" r="8"/><circle cx="62" cy="80" r="8"/></g><path d="M46 40v20" stroke="#222126" stroke-width="6" stroke-linecap="round"/></g><text x="145" y="103" fill="#e3f49a" font-family="Arial, sans-serif" font-size="78" font-weight="500" letter-spacing="-5">ingenium.</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="120" viewBox="0 0 560 120" fill="none">
+  <defs>
+    <mask id="ingenium-dark-cut">
+      <rect width="560" height="120" fill="white" />
+      <path d="M56 50v20" stroke="black" stroke-width="6" stroke-linecap="round" />
+    </mask>
+  </defs>
+  <g transform="translate(10 10)" mask="url(#ingenium-dark-cut)" fill="#E3F49A">
+    <rect x="22" y="33" width="32" height="55" rx="16" />
+    <rect x="46" y="12" width="32" height="55" rx="16" />
+    <circle cx="38" cy="20" r="8" />
+    <circle cx="62" cy="80" r="8" />
+  </g>
+  <text x="116" y="83" fill="#F8F7F3" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="74" font-weight="600" letter-spacing="-3.5">ingenium<tspan fill="#E3F49A">.</tspan></text>
+</svg>

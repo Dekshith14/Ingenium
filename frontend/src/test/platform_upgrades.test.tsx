@@ -7,12 +7,21 @@ const mockCompareInterviews = vi.fn();
 const mockGetInterviews = vi.fn();
 const mockGetProctoringSession = vi.fn();
 const mockGetProctoringEvents = vi.fn();
+const mockGetTeamMembers = vi.fn();
+const mockInviteTeamMember = vi.fn();
+const mockAddTeamMember = vi.fn();
+const mockRemoveTeamMember = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   compareInterviews: (...args: unknown[]) => mockCompareInterviews(...args),
   getInterviews: (...args: unknown[]) => mockGetInterviews(...args),
   getProctoringSession: (...args: unknown[]) => mockGetProctoringSession(...args),
   getProctoringEvents: (...args: unknown[]) => mockGetProctoringEvents(...args),
+  getTeamMembers: (...args: unknown[]) => mockGetTeamMembers(...args),
+  inviteTeamMember: (...args: unknown[]) => mockInviteTeamMember(...args),
+  addTeamMember: (...args: unknown[]) => mockAddTeamMember(...args),
+  removeTeamMember: (...args: unknown[]) => mockRemoveTeamMember(...args),
+  requestPasswordReset: vi.fn(),
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -20,6 +29,9 @@ vi.mock("@/hooks/useAuth", () => ({
     user: { id: "recruiter-1", email: "recruiter@example.com", user_metadata: { full_name: "Recruiter" } },
     session: { access_token: "jwt-1" },
     loading: false,
+    signIn: vi.fn(),
+    acceptInvite: vi.fn().mockResolvedValue({ error: null }),
+    resetPassword: vi.fn().mockResolvedValue({ error: null }),
     signOut: vi.fn(),
   }),
 }));
@@ -43,6 +55,8 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 import { IntegrityReport } from "@/components/interview/IntegrityReport";
 import { VideoPlaybackCard } from "@/components/interview/VideoPlaybackCard";
 import Compare from "@/pages/Compare";
+import Auth from "@/pages/Auth";
+import { TeamAccessModal } from "@/components/portal/TeamAccessModal";
 
 describe("Platform Upgrade Regressions", () => {
   beforeEach(() => {
@@ -203,5 +217,59 @@ describe("Platform Upgrade Regressions", () => {
     expect(screen.getByText(/0 \/ 3 strikes/i)).toBeInTheDocument();
     expect(screen.getByText(/2 \/ 3 strikes/i)).toBeInTheDocument();
     expect(screen.getByText("70%")).toBeInTheDocument();
+  });
+
+  it("Auth page hides public signup link and activates accept-invite flow from URL token", () => {
+    render(
+      <MemoryRouter initialEntries={["/auth"]}>
+        <Auth />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText("Recruiter Sign In")).toBeInTheDocument();
+    expect(screen.queryByText(/Don't have an account/i)).not.toBeInTheDocument();
+
+    render(
+      <MemoryRouter initialEntries={["/auth?mode=accept-invite&token=tok-123&email=invited@corp.io"]}>
+        <Auth />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText("Accept Team Invitation")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("invited@corp.io")).toBeInTheDocument();
+  });
+
+  it("TeamAccessModal generates invite link and supports adding portal member directly", async () => {
+    mockGetTeamMembers.mockResolvedValue([
+      { id: "recruiter-1", email: "recruiter@example.com", full_name: "Recruiter", role: "admin" },
+    ]);
+    mockInviteTeamMember.mockResolvedValue({
+      email: "newbie@corp.io",
+      role: "recruiter",
+      invite_link: "http://localhost:8080/auth?mode=accept-invite&token=abc&email=newbie@corp.io",
+      email_configured: false,
+      email_dispatched: false,
+      message: "Invitation link generated.",
+    });
+
+    render(<TeamAccessModal open={true} onOpenChange={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Portal Access & Team Management")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText("teammate@company.com"), {
+      target: { value: "newbie@corp.io" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Create Invite Link & Email/i }));
+
+    await waitFor(() => {
+      expect(mockInviteTeamMember).toHaveBeenCalledWith(
+        expect.objectContaining({ email: "newbie@corp.io", role: "recruiter" })
+      );
+      expect(
+        screen.getByDisplayValue("http://localhost:8080/auth?mode=accept-invite&token=abc&email=newbie@corp.io")
+      ).toBeInTheDocument();
+    });
   });
 });

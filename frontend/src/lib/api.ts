@@ -14,6 +14,8 @@ import type {
   ProctoringEventItem,
   ProctoringSessionSummary,
   ScoringStatusResponse,
+  TeamInviteResponse,
+  TeamMemberItem,
 } from "@/types/interview";
 
 const BASE = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
@@ -1059,4 +1061,43 @@ export async function submitDemoRequest(payload: {
 /** Recruiter/Admin: list stored demo requests */
 export async function listDemoRequests(): Promise<DemoRequestItem[]> {
   return authFetch("/api/v1/demo-requests");
+}
+
+/** Portal: list authorized team members */
+export async function getTeamMembers(): Promise<TeamMemberItem[]> {
+  return authFetch("/api/v1/team/members");
+}
+
+/** Portal: invite a teammate via signed onboarding link/email */
+export async function inviteTeamMember(payload: {
+  email: string;
+  full_name?: string;
+  role: string;
+  send_email?: boolean;
+}): Promise<TeamInviteResponse> {
+  return authFetch("/api/v1/team/invite", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Portal: add a teammate directly with an initial password */
+export async function addTeamMember(payload: {
+  email: string;
+  full_name: string;
+  password: string;
+  role: string;
+  send_email?: boolean;
+}): Promise<{ member: TeamMemberItem; email_dispatched: boolean; message: string }> {
+  return authFetch("/api/v1/team/members", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Portal: remove a teammate */
+export async function removeTeamMember(memberId: string): Promise<{ status: string; id: string }> {
+  return authFetch(`/api/v1/team/members/${memberId}`, {
+    method: "DELETE",
+  });
 }

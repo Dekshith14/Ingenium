@@ -9,13 +9,14 @@ import { requestPasswordReset } from "@/lib/api";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
-type AuthMode = "signin" | "signup" | "forgot" | "reset_token";
+type AuthMode = "signin" | "forgot" | "reset_token" | "accept_invite";
 
 export default function Auth() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [mode, setMode] = useState<AuthMode>("signin");
   const [forgotMethod, setForgotMethod] = useState<"email_link" | "current_password">("email_link");
   const [resetToken, setResetToken] = useState<string>("");
+  const [inviteToken, setInviteToken] = useState<string>("");
   const [email, setEmail] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
@@ -25,7 +26,7 @@ export default function Auth() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const { signIn, signUp, resetPassword } = useAuth();
+  const { signIn, acceptInvite, resetPassword } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -37,6 +38,9 @@ export default function Auth() {
     if (paramMode === "reset" && paramToken) {
       setResetToken(paramToken);
       setMode("reset_token");
+    } else if (paramMode === "accept-invite" && paramToken) {
+      setInviteToken(paramToken);
+      setMode("accept_invite");
     }
   }, [searchParams, email]);
 
@@ -52,12 +56,21 @@ export default function Auth() {
         toast({ title: "Welcome back!", description: "Successfully signed in." });
         navigate("/dashboard");
       }
-    } else if (mode === "signup") {
-      const { error } = await signUp(email, password, fullName);
+    } else if (mode === "accept_invite") {
+      if (password !== confirmPassword) {
+        toast({
+          title: "Passwords do not match",
+          description: "Please make sure your passwords match.",
+          variant: "destructive",
+        });
+        setLoading(false);
+        return;
+      }
+      const { error } = await acceptInvite(inviteToken, fullName, password);
       if (error) {
-        toast({ title: "Sign up failed", description: error.message, variant: "destructive" });
+        toast({ title: "Invitation activation failed", description: error.message, variant: "destructive" });
       } else {
-        toast({ title: "Account created!", description: "Welcome to Ingenium." });
+        toast({ title: "Account activated!", description: "Welcome to Ingenium." });
         navigate("/dashboard");
       }
     } else if (mode === "forgot" && forgotMethod === "email_link") {
@@ -140,13 +153,13 @@ export default function Auth() {
           {/* Heading */}
           <h2 className="text-xl font-semibold text-center text-foreground mb-1">
             {mode === "signin" && "Recruiter Sign In"}
-            {mode === "signup" && "Create Recruiter Account"}
+            {mode === "accept_invite" && "Accept Team Invitation"}
             {mode === "forgot" && "Reset Password"}
             {mode === "reset_token" && "Set New Password"}
           </h2>
           <p className="text-xs text-muted-foreground text-center mb-6">
             {mode === "signin" && "Sign in to access your candidate operations console"}
-            {mode === "signup" && "Set up your technical hiring workspace"}
+            {mode === "accept_invite" && "Set your name and password to activate your portal account"}
             {mode === "forgot" &&
               (forgotMethod === "email_link"
                 ? "Request a secure reset link via email"
@@ -178,8 +191,8 @@ export default function Auth() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Full Name for Sign Up */}
-            {mode === "signup" && (
+            {/* Full Name for Team Invitation Onboarding */}
+            {mode === "accept_invite" && (
               <div className="relative">
                 <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
@@ -201,8 +214,9 @@ export default function Auth() {
                 placeholder="Email address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                readOnly={mode === "accept_invite" && Boolean(email)}
                 required
-                className="w-full h-11 rounded-lg bg-secondary/80 border border-border/60 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
+                className="w-full h-11 rounded-lg bg-secondary/80 border border-border/60 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all read-only:opacity-80"
               />
             </div>
 
@@ -225,14 +239,20 @@ export default function Auth() {
             {(mode !== "forgot" || forgotMethod === "current_password") && (
             <div className="space-y-1">
               <div className="relative">
-                {mode === "forgot" || mode === "reset_token" ? (
+                {mode === "forgot" || mode === "reset_token" || mode === "accept_invite" ? (
                   <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 ) : (
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 )}
                 <input
                   type={showPassword ? "text" : "password"}
-                  placeholder={mode === "forgot" || mode === "reset_token" ? "New password" : "Password"}
+                  placeholder={
+                    mode === "accept_invite"
+                      ? "Create password"
+                      : mode === "forgot" || mode === "reset_token"
+                      ? "New password"
+                      : "Password"
+                  }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -271,8 +291,10 @@ export default function Auth() {
             </div>
             )}
 
-            {/* Confirm Password (for password change or token reset) */}
-            {((mode === "forgot" && forgotMethod === "current_password") || mode === "reset_token") && (
+            {/* Confirm Password (for password change, token reset, or invite activation) */}
+            {((mode === "forgot" && forgotMethod === "current_password") ||
+              mode === "reset_token" ||
+              mode === "accept_invite") && (
               <div className="relative">
                 <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
@@ -305,8 +327,8 @@ export default function Auth() {
                 ? "Please wait..."
                 : mode === "signin"
                 ? "Sign In"
-                : mode === "signup"
-                ? "Create Account"
+                : mode === "accept_invite"
+                ? "Activate Account"
                 : mode === "forgot" && forgotMethod === "email_link"
                 ? "Send Reset Link"
                 : "Reset Password"}
@@ -316,12 +338,13 @@ export default function Auth() {
 
           {/* Bottom Switch Links */}
           <div className="mt-6 pt-5 border-t border-border/30 text-center space-y-2">
-            {mode === "forgot" || mode === "reset_token" ? (
+            {mode === "forgot" || mode === "reset_token" || mode === "accept_invite" ? (
               <button
                 type="button"
                 onClick={() => {
                   setMode("signin");
                   setResetToken("");
+                  setInviteToken("");
                   setSearchParams({});
                   setPassword("");
                   setConfirmPassword("");
@@ -331,18 +354,9 @@ export default function Auth() {
                 <ArrowLeft className="h-3 w-3" /> Back to Sign In
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setMode(mode === "signin" ? "signup" : "signin");
-                  setPassword("");
-                }}
-                className="text-xs text-muted-foreground hover:text-primary transition-colors font-medium"
-              >
-                {mode === "signin"
-                  ? "Don't have an account? Sign up"
-                  : "Already have an account? Sign in"}
-              </button>
+              <p className="text-xs text-muted-foreground">
+                Invite-only workspace — contact your portal admin for access.
+              </p>
             )}
           </div>
         </div>

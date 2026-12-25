@@ -404,9 +404,39 @@ class DemoRequest(Base):
 # ─────────────────────────────────────────────
 
 class UserRegister(BaseModel):
-    email:     EmailStr
-    password:  str = Field(min_length=6)
-    full_name: Optional[str] = None
+    email:        EmailStr
+    password:     str = Field(min_length=6)
+    full_name:    Optional[str] = None
+    invite_token: Optional[str] = None
+
+
+class TeamMemberInviteCreate(BaseModel):
+    email:      EmailStr
+    full_name:  Optional[str] = None
+    role:       str = "recruiter"
+    send_email: bool = True
+
+
+class TeamMemberDirectCreate(BaseModel):
+    email:      EmailStr
+    full_name:  str = Field(min_length=1, max_length=120)
+    password:   str = Field(min_length=6)
+    role:       str = "recruiter"
+    send_email: bool = False
+
+
+class TeamMemberAcceptInvite(BaseModel):
+    invite_token: str
+    full_name:    str = Field(min_length=1, max_length=120)
+    password:     str = Field(min_length=6)
+
+
+class TeamMemberOut(BaseModel):
+    id:         str
+    email:      str
+    full_name:  Optional[str] = None
+    role:       str = "recruiter"
+    created_at: Optional[str] = None
 
 
 class UserLogin(BaseModel):

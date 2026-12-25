@@ -48,6 +48,7 @@ from routes.auth_recovery import router as auth_recovery_router  # type: ignore
 from routes.compare import router as compare_router  # type: ignore
 from routes.demo_requests import router as demo_requests_router  # type: ignore
 from routes.speech import router as speech_router  # type: ignore
+from routes.team import router as team_router  # type: ignore
 from llm_service import (  # type: ignore
     _chat,
     _extract_json,
@@ -230,6 +231,7 @@ app.include_router(demo_requests_router)
 app.include_router(compare_router)
 app.include_router(speech_router)
 app.include_router(auth_recovery_router)
+app.include_router(team_router)
 
 
 
@@ -461,20 +463,41 @@ async def health():
 
 @app.post("/auth/v1/signup", response_model=TokenResponse)
 async def signup(body: UserRegister, db: AsyncSession = Depends(get_db)):
-    # Check duplicate
-    existing = await db.execute(select(User).where(User.email == body.email))
+    email = str(body.email).strip().lower()
+    invited_role = "recruiter"
+
+    if body.invite_token:
+        payload = decode_token(body.invite_token)
+        if payload.get("purpose") != "team_invite":
+            raise HTTPException(status_code=403, detail="Invalid team invitation token")
+        token_email = (payload.get("email") or payload.get("sub") or "").strip().lower()
+        if token_email != email:
+            raise HTTPException(status_code=403, detail="Invitation token does not match email")
+        if payload.get("role") in ("recruiter", "hiring_manager", "admin"):
+            invited_role = payload["role"]
+    else:
+        # Public self-signup is disabled once an initial portal user exists
+        any_user_res = await db.execute(select(User.id).limit(1))
+        if any_user_res.scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="Public registration is disabled. Ask an existing portal member to invite or add you.",
+            )
+        invited_role = "admin"
+
+    existing = await db.execute(select(User).where(User.email == email))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
     user = User(
-        email=body.email,
+        email=email,
         password_hash=hash_password(body.password),
         full_name=body.full_name,
     )
     db.add(user)
     await db.flush()   # get user.id
 
-    profile = Profile(user_id=user.id, full_name=body.full_name)
+    profile = Profile(user_id=user.id, full_name=body.full_name, role=invited_role)
     db.add(profile)
     await db.commit()
     await db.refresh(user)

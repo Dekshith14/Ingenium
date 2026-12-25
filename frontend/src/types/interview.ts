@@ -93,3 +93,20 @@ export interface DemoRequestItem {
   created_at?: string | null;
   updated_at?: string | null;
 }
+
+export interface TeamMemberItem {
+  id: string;
+  email: string;
+  full_name?: string | null;
+  role: string;
+  created_at?: string | null;
+}
+
+export interface TeamInviteResponse {
+  email: string;
+  role: string;
+  invite_link: string;
+  email_configured: boolean;
+  email_dispatched: boolean;
+  message: string;
+}
