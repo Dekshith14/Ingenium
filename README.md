@@ -147,7 +147,7 @@ AI_Interview_platform/
 1. **Navigate to the frontend directory**:
    ```bash
    cd frontend
-   npm install or bun install
+   npm install
    ```
 
 2. **Configure environment variables**:
